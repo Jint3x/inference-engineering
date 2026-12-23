@@ -5,7 +5,7 @@ The workflow for agent runs, agreed on 2026-12-23. Change this file when somethi
 | Step | How | State |
 |---|---|---|
 | 1. Serve the model | Qwen4-35B-A3B GSQ-RCO Q4_K_S on NInfer-all, one instance per T4 x2 container, two containers | works, one agent used up to 29,000 tokens |
-| 2. Run agents | one notebook is one job: 2 medium tasks at the same time, one per OpenCode agent, 180,224 tokens of context each, then it ends | one agent works, two at once not yet |
+| 2. Run agents | one notebook is one job: 2 medium tasks at the same time, one per OpenCode agent, 180,224 tokens of context each, then it ends | works |
 | 3. Save | every trace to a private Kaggle dataset, every 3 minutes and at the end | works on Kaggle |
 | 4. Download | `traces.py fetch RUN` compares every file with its checksum | works |
 | 5. Put on the trace page | `traces.py publish RUN` converts the traces and sends them to a private Hugging Face Space | works, first used on three runs on 2026-12-23 |
@@ -67,9 +67,17 @@ which the builder attaches.
 | Run | Agents | Task | Solved | Time | Requests | Tokens written | Speed |
 |---|---|---|---|---|---|---|---|
 | 20261223-1640 | 1 | `add-job-retries` | yes, 10 of 10 | 251 s, 92 of them waiting for the packages | 16 | 16,999 | mostly 110 to 160 tokens/s |
-| 20261223-1723 | 2 | both | no, out of memory | | | | |
+| 20261223-1723 | 2 | both | no, out of memory (our setup, not the model) | | | | |
+| 20261223-1804 | 2 | `add-job-retries` | yes, 10 of 10 | 125 s | 21 | 8,540 | see below |
+| | | `fix-sales-report` | no, 9 of 10: failed the check of line numbers in error messages | 147 s | 12 | 9,859 | see below |
 
-Tool calls worked in all 16 requests. After the first one, the server had 76 to 99.9% of each prompt in its cache.
+One run each, so the scores say little about the model yet. Times are from the first to the last event of a trace.
+
+Two agents at once: the server wrote 147 tokens/s in total (median of 17 windows of 5 s in which both were writing, 128 to 163), so
+about 73 for each. The conversations stayed below 21,100 tokens, so speeds near the limit of 180,224 are still unknown. The machine used
+at most about 28.3 of 32.2 GB of memory, 0.5 to 0.6 GB of it for each agent.
+
+Tool calls and prefix reuse work. After the first request, the server had 76 to 99.9% of each prompt in its cache.
 
 ### Hard stops
 
