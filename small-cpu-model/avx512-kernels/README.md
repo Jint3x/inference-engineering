@@ -45,6 +45,24 @@ at 1 KB ahead, 54 to 58 at 2 to 4 KB. With prefetching, the experts now read at 
 
 One MiniCPM5 token reads about 1.5 GB, so 55 GB/s allows about 36 tokens per second.
 
+## Long contexts
+
+All speeds above are at 512 tokens or less. Another container measured MiniCPM5 with this build at 18.9 tokens per
+second with an empty context, about 11.5 at 2,048 tokens and 5.2 at 7,500 to 8,000. That matters more for agent work
+than the kernels here, and is not solved yet.
+
+## Does it still answer the same?
+
+Fast MiniCPM5 file, 18 chunks of 512 tokens, compared with the stock release build without repacking:
+
+| Build | Mean KL divergence | Same top token |
+|---|---|---|
+| stock release with AMX and repacking, its default | 0.0085 | 94.7% |
+| this patch | 0.0082 | 95.4% |
+| AVX2 patches | 0.0086 | 95.1% |
+
+So the patched builds stray from stock no more than two stock setups stray from each other.
+
 ## What did not help
 
 - Drafters: DSpark on MiniCPM5 13 and 16 against 20 and 21 without. DFlash2 on LFM3 at best 38 against 33 on one
@@ -65,14 +83,14 @@ One MiniCPM5 token reads about 1.5 GB, so 55 GB/s allows about 36 tokens per sec
 
 - `avx512-kernels.patch`: everything, for llama.cpp b13368 (commit 7b923e6). It already contains both patches of
   `../avx2-kernels/`. `../avx2-kernels/test_kernels.cpp` passes with it: Q4_0 72 of 72 identical, Q6_K 36 of 36 equal to
-  float rounding. No perplexity check was done with this build.
+  float rounding.
 - MiniCPM5 fast file: from the BF16 file of openbmb/MiniCPM5-15B-A2.5B-GGUF with the importance matrix of bartowski's
   repository. The Kaggle notebook of `../avx2-kernels/tuned-run/` makes it:
 
       llama-quantize --imatrix MiniCPM5-15B-A2.5B-imatrix.gguf --tensor-type-file minicpm5-tensor-types.txt \
           --output-tensor-type q6_K --token-embedding-type q6_K MiniCPM5-15B-A2.5B-BF16.gguf OUT.gguf q4_0 4
 
-  The speeds here used a file with the same formats that was made from a Q4_0 file, so its answers are worse.
+  The speeds above used a file with the same formats that was made from a Q4_0 file, so its answers are worse.
 - Nanbeige fast file: the same command with `nanbeige-tensor-types.txt` and the importance matrix of
   mradermacher/Nanbeige4.3-3B-i1-GGUF.
 
