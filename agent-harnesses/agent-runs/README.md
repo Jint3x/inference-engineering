@@ -88,7 +88,23 @@ What is left when a run does not end well:
 
 ## 4 to 6. Bringing traces home
 
-Kaggle and the page can be reached from different machines, as long as both see the folder with the raw traces.
+Traces hold text written by agents, so whoever moves them uses only these scripts and never opens or prints a trace.
+`move` does everything up to the page in one command: fetch, convert, scan, send, compare. It shows what happened and which
+rule matched, never the text. It stops at the first problem, and nothing is sent unless every trace of the run passes.
+
+```
+python3 -m venv /tmp/page && /tmp/page/bin/pip install huggingface_hub kaggle
+export TRACE_PAGE=OWNER/SPACE      # its name is in the project's notes, because the page is private
+/tmp/page/bin/python traces.py move RUN            # needs access to Kaggle and to the page
+/tmp/page/bin/python traces.py move RUN --fetched  # the raw traces are already here, needs only the page
+```
+
+Add `--delete` to delete Kaggle's copy at the end, after the checks described below. The raw traces always stay in project storage.
+
+The page can change at any time. `publish` and `move` therefore use its present script and README every time, and never send those files
+back. If the README describes another trace format than the one `page_format.py` was written for, nothing is sent.
+
+The steps on their own, for example when Kaggle and the page can only be reached from different machines that share the folder:
 
 ```
 # with access to Kaggle
@@ -97,9 +113,7 @@ $PY traces.py list
 $PY traces.py fetch RUN            # to /mnt/project-files/agent-traces/RUN/
 
 # with access to the page
-python3 -m venv /tmp/page && /tmp/page/bin/pip install huggingface_hub inspect-ai
-export TRACE_PAGE=OWNER/SPACE      # its name is in the project's notes, because the page is private
-/tmp/page/bin/python traces.py publish RUN    # convert, look for keys, send, compare, write on-page.json
+/tmp/page/bin/python traces.py publish RUN    # convert, scan, send, compare, write on-page.json
 
 # with access to Kaggle again
 $PY traces.py delete RUN           # cannot be undone
@@ -129,8 +143,10 @@ $PY traces.py delete RUN           # cannot be undone
 | notes | the run's name and the checksum of the raw trace |
 
 - The same id replaces the run on the page. Removed runs stay in the Space's history, so nothing secret may go up.
-  `publish` stops if a trace contains something shaped like a key. The page's own script checks again.
-- The page's format is in the Space's own README. `page_format.py` was compared with it on 2026-12-23.
+  `scan.py` looks for keys, email addresses, phone numbers, home folders, private hosts and the owner's real name. It misses
+  encoded text and keys without a known shape. Harmless text can match too: that run then waits for the user's decision.
+- The page's format is in the Space's own README. `page_format.py` was compared with it on 2026-12-23, and
+  `PAGE_FORMAT` in `traces.py` is the fingerprint of that version.
 - Tool outputs over 100,000 characters are cut, and the page then says how long they were. The raw trace keeps all of it.
 - A command that ends with an exit code other than 0 does not count as a failed tool call. Its exit code is shown.
 

@@ -1,5 +1,6 @@
 """Bring traces home from Kaggle and put them on the trace page.
 
+    traces.py move RUN          all of the steps below, without ever printing what is in a trace
     traces.py list
     traces.py fetch RUN         download a run to FOLDER/RUN and compare every file with its checksum
     traces.py publish RUN       convert the run's traces and send them to the trace page
@@ -7,23 +8,26 @@
     traces.py delete RUN        delete a run from Kaggle, once its traces are safe
 
 FOLDER is the project's storage, or the one given with --folder. `fetch` also takes runs that are still going or ended
-badly, and says so. `publish` replaces what the page has under the same ids. `delete` cannot be undone. It refuses unless
+badly, and says so. `publish` stops if a rule of scan.py matches, and replaces what the page has under the same ids. `delete` cannot be undone. It refuses unless
 the run is over, FOLDER/RUN holds the same files as Kaggle, and `check` found every one of these traces on the page.
 
 The two sides can run on different machines that share FOLDER:
 - `list`, `fetch` and `delete` need a Python with the kaggle package, and access to Kaggle.
-- `publish` and `check` need huggingface_hub and inspect-ai, the name of the page in TRACE_PAGE, and access to it: a token in
+- `move` needs both. With --fetched it takes a run that is already in FOLDER and doesn't need Kaggle. It deletes only with --delete.
+- `publish` and `check` need huggingface_hub, the name of the page in TRACE_PAGE, and access to it: a token in
   HF_TOKEN, or one that is added to requests on their way out.
 """
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, traceback
 from pathlib import Path
 
 from names import CHECKSUMS, ON_PAGE, PACKAGE, RUN, SETTINGS, TRACE, dataset_name
-from page_format import convert_run, secrets_in, write_runs
+from page_format import convert_run, write_runs
+from scan import rules_matched
 
 OWNER = "jint3x"
 FOLDER = Path("/mnt/project-files/agent-traces")
 PAGE = os.environ.get("TRACE_PAGE", "")  # OWNER/SPACE. The page is private, so its name is not in this public repository.
+PAGE_FORMAT = "3b228ae939f8413e"  # fingerprint of the format in the page's README that page_format.py was written for
 PAGE_TOOLS = ["traces.py", "inspect_logs.py", "index.html", "README.md"]
 
 
@@ -110,16 +114,42 @@ def download_page(target, *patterns):
         raise SystemExit(f"Hugging Face does not let us see {PAGE}. Is the token saved, and does it cover this Space?")
 
 
+def owner_name():
+    """The real name on the Hugging Face account. It is looked up because it must not be written in this repository."""
+    from huggingface_hub import HfApi
+    name = HfApi(token=page_environment()["HF_TOKEN"]).whoami().get("fullname")
+    if not name:
+        raise SystemExit("Hugging Face did not tell the owner's name, so traces can't be searched for it. Nothing was sent.")
+    return name
+
+
+def scan(runs):
+    owner = owner_name()
+    if found := {run["id"]: rules for run in runs if (rules := rules_matched(run, owner))}:
+        raise SystemExit("\n".join(f"{page_id}: matched {', '.join(rules)}." for page_id, rules in found.items()) + "\nNothing was sent.")
+
+
+def require_known_format(readme):
+    """The page may change at any time. Stop before sending if its README no longer describes the format we convert to."""
+    _, heading, section = readme.partition("\n## Trace file\n")
+    section = section.partition("\n## ")[0]
+    now = hashlib.sha256(" ".join(section.split()).encode()).hexdigest()[:16]
+    if not heading or now != PAGE_FORMAT:
+        raise SystemExit(f"The page's README describes a different trace format than the one page_format.py was written for. Nothing was sent.\n"
+                         f"Compare the two, change page_format.py if needed, then set PAGE_FORMAT to {now!r}.")
+
+
 def publish(folder):
     runs = convert_run(folder)
-    for run in runs:
-        if found := secrets_in(run):
-            raise SystemExit(f"{run['id']} contains a {' and a '.join(found)}. Nothing was sent.")
+    scan(runs)
     with tempfile.TemporaryDirectory() as work:
         tools, converted = Path(work) / "trace-page", Path(work) / "runs"
         write_runs(runs, converted)
-        download_page(tools, *PAGE_TOOLS)
-        subprocess.run([sys.executable, "traces.py", "publish", str(converted), "--space", PAGE], cwd=tools, check=True, env=page_environment())
+        download_page(tools, *PAGE_TOOLS)  # always the page's present script. Only runs are sent, never these files
+        require_known_format((tools / "README.md").read_text())
+        sent = subprocess.run([sys.executable, "traces.py", "publish", str(converted), "--space", PAGE], cwd=tools, env=page_environment(), capture_output=True)
+        if sent.returncode:  # its messages may quote a trace, so they are not shown
+            raise SystemExit("The page's own script refused the traces or could not send them.")
     print(f"{len(runs)} traces sent, now checking.")
     check(folder)
 
@@ -179,23 +209,52 @@ def delete(api, folder, still_running=False):
     print(f"{run}: {len(sums)} files checked in {folder}, deleted from Kaggle.")
 
 
+def move(run, folder, fetched, ended_badly, delete_after):
+    """Fetch, convert, scan, send, compare, and delete Kaggle's copy if asked to. The page is changed only after all of the run's traces passed the scan."""
+    target = folder / run
+    if fetched:
+        if wrong := changed_files(target, read_checksums(target)):
+            raise SystemExit(f"{len(wrong)} files are missing or differ from their checksums. Fetch the run again. Nothing was sent.")
+    else:
+        fetch(connect(), run, folder)
+    if json.loads((target / SETTINGS).read_text()).get("state") == "running" and not ended_badly:
+        raise SystemExit(f"{run} never reported its end. If the notebook is really over, add --ended-badly. Nothing was sent.")
+    publish(target)
+    if delete_after:
+        delete(connect(), target, ended_badly)
+
+
+def without_details(action, *arguments):
+    """An error may quote what an agent wrote. Show only its kind and the lines of our scripts it came from."""
+    try:
+        action(*arguments)
+    except Exception as error:
+        ours = [f"{Path(frame.filename).name}:{frame.lineno}" for frame in traceback.extract_tb(error.__traceback__) if Path(frame.filename).parent == Path(__file__).parent]
+        raise SystemExit(f"Stopped by {type(error).__name__} at {' > '.join(ours)}. Its text is not shown, because it may quote a trace.") from None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
-    for name in ("fetch", "publish", "check", "delete"):
+    for name in ("move", "fetch", "publish", "check", "delete"):
         command = commands.add_parser(name)
         command.add_argument("run")
         command.add_argument("--folder", type=Path, default=FOLDER)
-        if name == "delete":
+        if name in ("move", "delete"):
             command.add_argument("--ended-badly", action="store_true")
+        if name == "move":
+            command.add_argument("--fetched", action="store_true", help="the run is already in FOLDER")
+            command.add_argument("--delete", action="store_true", help="delete Kaggle's copy at the end, FOLDER keeps the raw traces")
     options = parser.parse_args()
     if options.command == "list":
         return list_runs(connect())
     if not RUN.fullmatch(options.run):
         sys.exit(f"{options.run} is not the name of a run")
     folder = options.folder / options.run
-    if options.command == "fetch":
+    if options.command == "move":
+        without_details(move, options.run, options.folder, options.fetched, options.ended_badly, options.delete)
+    elif options.command == "fetch":
         fetch(connect(), options.run, options.folder)
     elif options.command == "publish":
         publish(folder)

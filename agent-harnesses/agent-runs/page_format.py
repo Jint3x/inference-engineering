@@ -9,11 +9,12 @@ It reads TRACE.jsonl and run.json. If TRACE.export.json is there (`opencode expo
 it also holds the thinking of agents that ran without `--thinking`. Traces of other runners may lack our `start` and `end`
 lines. Prompt, result and duration then come from run.json, where such a runner describes its only trace.
 """
-import hashlib, itertools, json, re, sys
+import hashlib, itertools, json, sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 from names import PAGE_ID, SETTINGS, TRACE
+from scan import rules_matched
 
 MAX_OUTPUT = 100_000  # characters. The page's own script cuts longer outputs here and notes their full length.
 NOT_SHOWN = {"step-start", "step-finish", "snapshot", "patch"}  # step-finish is counted as tokens instead
@@ -230,23 +231,6 @@ def as_text(value):
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
-# Shapes of keys that must not go to the page. The page's own script checks as well, but only for some of them.
-SECRETS = {
-    "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
-    "Hugging Face token": r"\bhf_[A-Za-z0-9]{30,}",
-    "Kaggle token": r"\bKGAT_[A-Za-z0-9]{16,}",
-    "GitHub token": r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,})",
-    "API key": r"\bsk-[A-Za-z0-9_-]{20,}",
-    "AWS key": r"\bAKIA[A-Z0-9]{16}\b",
-    "signed token": r"\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}",
-}
-
-
-def secrets_in(run):
-    text = json.dumps(run, ensure_ascii=False)
-    return [kind for kind, shape in SECRETS.items() if re.search(shape, text)]
-
-
 def write_runs(runs, target):
     target.mkdir(parents=True, exist_ok=True)
     for run in runs:
@@ -259,4 +243,4 @@ if __name__ == "__main__":
     converted = convert_run(Path(sys.argv[1]))
     write_runs(converted, Path(sys.argv[2]))
     for item in converted:
-        print(f"{item['id']}: {item['status']}, {len(item['steps'])} steps" + "".join(f", contains a {kind}!" for kind in secrets_in(item)))
+        print(f"{item['id']}: {item['status']}, {len(item['steps'])} steps" + "".join(f", contains a {rule}!" for rule in rules_matched(item)))
