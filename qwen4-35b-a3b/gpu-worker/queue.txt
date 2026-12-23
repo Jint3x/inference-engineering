@@ -1,3 +1,2 @@
 # <minutes allowed> <script> [arguments]
 12 fast-start/load_test.py
-stop

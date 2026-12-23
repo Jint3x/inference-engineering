@@ -126,8 +126,10 @@ def server_environment():
 
 
 def server_command(model, table, options):
+    # Not "--ngram-io mmap": the engine goes through the whole table at its start, and reading the missing parts of
+    # a memory file through a mapping fills them with empty pages. That took more memory than Kaggle has.
     return [f"{ENGINE}/ninfer/ninfer-serve", model.path, "--ngram-table", table.path, "--ngram-residency", "disk",
-            "--ngram-io", "mmap", "--port", str(PORT), "--model-id", "m", *options]
+            "--ngram-io", "buffered", "--port", str(PORT), "--model-id", "m", *options]
 
 
 def wait_until_healthy(server):
