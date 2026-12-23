@@ -20,10 +20,11 @@ TABLES = {
     "Q8_0": (GSQ, "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"),
     "IQ4_NL": (UNSLOTH, "engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file"),
 }
+TABLE = MODELS / "table.gguf"  # Link to the n-gram table in use.
 DFLASH = MODELS / "MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf"
 
 COMMON = ["-ngl", "99", "-fa", "on", "--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU",
-          "--fit", "off", "--ctx-checkpoints", "0", "--cache-ram", "0"]
+          "--ple", str(TABLE), "--fit", "off", "--ctx-checkpoints", "0", "--cache-ram", "0"]
 MTP = ["--spec-type", "draft-mtp", "--spec-draft-n-max"]
 DFLASH2 = ["--spec-type", "draft-dflash2", "-md", str(DFLASH), "--spec-draft-ngl", "99", "--spec-draft-n-max"]
 
@@ -38,7 +39,10 @@ def shell(command):
 
 
 def model_file(quant):
-    return f"Qwen4-35B-A3B-GSQ-RCO-{quant}-00001-of-00002.gguf"
+    """Repository and file name of a version. Names starting with UD- are unsloth's, the others GSQ-RCO."""
+    if quant.startswith("UD-"):
+        return UNSLOTH, f"{quant}/Qwen4-35B-A3B-{quant}-00001-of-00002.gguf"
+    return GSQ, f"Qwen4-35B-A3B-GSQ-RCO-{quant}-00001-of-00002.gguf"
 
 
 def download(repository, name):
@@ -55,7 +59,7 @@ def fetch(quant, table="IQ4_NL"):
     """
     begin = time.monotonic()
     MODELS.mkdir(parents=True, exist_ok=True)
-    jobs = [download(GSQ, model_file(quant)), download(UNSLOTH, DFLASH.relative_to(MODELS)), download(*TABLES[table])]
+    jobs = [download(*model_file(quant)), download(UNSLOTH, DFLASH.relative_to(MODELS)), download(*TABLES[table])]
     if not ENGINES.exists():
         for name in ("ours", "official"):
             (ENGINES / name).mkdir(parents=True)
@@ -67,22 +71,21 @@ def fetch(quant, table="IQ4_NL"):
     with concurrent.futures.ThreadPoolExecutor(len(jobs)) as pool:
         for job, output in zip(jobs, pool.map(shell, jobs)):
             log(f"{job}\n{output[-300:]}")
-    link_table(quant, table)
+    link_table(table)
     log(shell(f"ls -laL {MODELS}; ls {ENGINES}/*; free -g; df -h /dev/shm"))
     log(f"{quant}, the {table} table and llama.cpp ready after {time.monotonic() - begin:.0f} s")
 
 
-def link_table(quant, table):
-    """Put the table where llama.cpp expects it: beside the model, as its second file."""
+def link_table(table):
+    """Point TABLE at a table, moving the IQ4_NL one to memory."""
     path = MODELS / TABLES[table][1]
     if table == "IQ4_NL":
         memory = Path("/dev/shm") / path.name
         if not memory.exists():
             shutil.copyfile(path, memory)
         path = memory
-    second = MODELS / model_file(quant).replace("00001-of", "00002-of")
-    second.unlink(missing_ok=True)
-    second.symlink_to(path)
+    TABLE.unlink(missing_ok=True)
+    TABLE.symlink_to(path)
 
 
 def table_to_memory(table):
@@ -117,7 +120,7 @@ class Server:
         self.log_path.parent.mkdir(exist_ok=True)
         self.base = f"http://127.0.0.1:{port}"
         server, libraries = engine(build)
-        self.command = [server, "-m", str(MODELS / model_file(quant)), "--port", str(port), *COMMON, *arguments]
+        self.command = [server, "-m", str(MODELS / model_file(quant)[1]), "--port", str(port), *COMMON, *arguments]
         self.environment = os.environ | {"LD_LIBRARY_PATH": libraries} | (environment or {})
 
     def __enter__(self):

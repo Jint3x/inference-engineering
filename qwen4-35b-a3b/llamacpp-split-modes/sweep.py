@@ -42,16 +42,20 @@ SETTINGS = {
 }
 
 
-def measure(base, name, users, long_text, quick):
+def measure(base, name, users, long_text, size):
     extra = {"cache_prompt": False}
     result = {}
     request(base, "Say hello.", 16, extra)  # the first request is slower: it sets up the GPU graphs
     with GpuWatch() as watch:
-        if quick:
+        if size == "quick":
             result["prefill"] = prefill(base, long_text, (512,), 1, extra)
             result["decode"] = decode(base, 32, 1, extra)
         elif users > 1:
-            result["parallel"] = parallel(base, (1, 4, users), 256, extra)
+            result["parallel"] = parallel(base, (1, 4, users), 512 if size == "full" else 256, extra)
+        elif size == "full":
+            result["prefill"] = prefill(base, long_text, (512, 4096, 16384, 32768), 3, extra)
+            log(f"{name}: {summary(result)}")
+            result["decode"] = decode(base, 512, 3, extra)
         else:
             result["prefill"] = prefill(base, long_text, (512, 4096), 3, extra)
             result["prefill"] |= prefill(base, long_text, (16384,), 1, extra)
@@ -78,7 +82,7 @@ def run(name, args, long_text):
             log(f"{name}: server ready after {server.load_seconds} s")
             if args.table != "IQ4_NL":
                 entry["table_seconds"] = table_to_memory(args.table)
-            entry |= measure(server.base, name, chosen["users"], long_text, args.quick)
+            entry |= measure(server.base, name, chosen["users"], long_text, args.size)
         log(f"{name}: {summary(entry)} | {entry['gpus']}")
     except Exception:  # a setting that llama.cpp rejects is a result too
         entry["error"] = traceback.format_exc(limit=2)
@@ -94,7 +98,8 @@ def main():
     parser.add_argument("--table", choices=TABLES, default="IQ4_NL")
     parser.add_argument("--build", choices=("ours", "official"), help="use this llama.cpp build for every setting")
     parser.add_argument("--minutes", type=float, default=75, help="start no new setting after this long")
-    parser.add_argument("--quick", action="store_true", help="tiny measurements, to test this script on a CPU")
+    parser.add_argument("--size", choices=("quick", "short", "full"), default="short",
+                        help="quick: tiny, to test this script on a CPU. full: longer prompts, 3 repeats")
     args = parser.parse_args()
 
     begin = time.monotonic()
