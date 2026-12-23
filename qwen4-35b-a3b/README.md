@@ -3,7 +3,8 @@
 Goal: run [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) as fast as possible on Kaggle's free machine
 with two Tesla T4 GPUs (16 GB each, no BF16 or FP8 support), at a quality close to the original model.
 
-**Best llama.cpp result so far:** none yet. The first GPU run was stopped because of a mistake in the test script.
+**Best llama.cpp result so far:** without drafting, tensor split writes 53 tokens/s and layer split reads up to 1,414
+tokens/s (Q4_K_S, first 3 of 14 settings).
 
 ## Shared rules
 
@@ -17,8 +18,8 @@ with two Tesla T4 GPUs (16 GB each, no BF16 or FP8 support), at a quality close 
 | Folder | Question | State |
 |---|---|---|
 | [gpu-link](gpu-link/) | How fast do the two GPUs exchange data? | done: 9.9 GB/s, 26 µs for a small copy |
-| [llamacpp-build](llamacpp-build/) | llama.cpp built for the T4, with NCCL | built, not yet run on a GPU |
-| [llamacpp-split-modes](llamacpp-split-modes/) | Which way of splitting the model over two GPUs is fastest? | next GPU session |
-| [llamacpp-one-copy-per-gpu](llamacpp-one-copy-per-gpu/) | Is one full copy per GPU better than a split? | next GPU session |
+| [llamacpp-build](llamacpp-build/) | llama.cpp built for the T4, with NCCL | works on two T4s |
+| [llamacpp-split-modes](llamacpp-split-modes/) | Which way of splitting the model over two GPUs is fastest? | running |
+| [llamacpp-one-copy-per-gpu](llamacpp-one-copy-per-gpu/) | Is one full copy per GPU better than a split? | queued in the same session |
 
 `tools/` holds code that several experiments share.

@@ -21,6 +21,7 @@ TABLES = {
     "IQ4_NL": (UNSLOTH, "engram/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file"),
 }
 TABLE = MODELS / "table.gguf"  # Link to the n-gram table in use.
+TABLE_IN_MEMORY = Path("/dev/shm/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file")
 DFLASH = MODELS / "MTP/dflash-Qwen4-35B-A3B-Q8_0.gguf"
 
 COMMON = ["-ngl", "99", "-fa", "on", "--load-mode", "mmap", "--lazy-mode", "on", "-ot", "per_layer_token_embd=CPU",
@@ -55,11 +56,17 @@ def fetch(quant, table="IQ4_NL"):
     Every token looks up 16 random rows of the table. That is slow from disk, and Linux drops the table from
     its file cache while the model loads, because both together are larger than the memory. So the IQ4_NL
     table (11.5 GB) is moved to /dev/shm, which always stays in memory. The Q8_0 table (21.8 GB) doesn't fit
-    there: call `table_to_memory` after the server has started.
+    there: call `table_to_memory` after the server has started. Other versions of the model are deleted, because
+    a Kaggle machine that ran out of disk space probably cost us a session's log.
     """
     begin = time.monotonic()
     MODELS.mkdir(parents=True, exist_ok=True)
-    jobs = [download(*model_file(quant)), download(UNSLOTH, DFLASH.relative_to(MODELS)), download(*TABLES[table])]
+    for old in MODELS.rglob("*-00001-of-00002.gguf"):
+        if old != MODELS / model_file(quant)[1]:
+            old.unlink()
+    jobs = [download(*model_file(quant)), download(UNSLOTH, DFLASH.relative_to(MODELS))]
+    if table != "IQ4_NL" or not TABLE_IN_MEMORY.exists():
+        jobs.append(download(*TABLES[table]))
     if not ENGINES.exists():
         for name in ("ours", "official"):
             (ENGINES / name).mkdir(parents=True)
@@ -80,10 +87,9 @@ def link_table(table):
     """Point TABLE at a table, moving the IQ4_NL one to memory."""
     path = MODELS / TABLES[table][1]
     if table == "IQ4_NL":
-        memory = Path("/dev/shm") / path.name
-        if not memory.exists():
-            shutil.copyfile(path, memory)
-        path = memory
+        if path.exists():
+            shutil.move(path, TABLE_IN_MEMORY)
+        path = TABLE_IN_MEMORY
     TABLE.unlink(missing_ok=True)
     TABLE.symlink_to(path)
 
