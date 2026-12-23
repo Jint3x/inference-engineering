@@ -90,6 +90,13 @@ def test_scan():
         assert scan.rules_matched({"text": text.replace("~", "")}, "Jane Doe") == [], text
 
 
+def test_invented_values():
+    """Only the exact values on the list may pass, and only where they stand alone."""
+    invented = ["maria@shop~.org".replace("~", "")]
+    for text, expected in ((f"Mail {invented[0]}, please", []), (f"Mail {invented[0]}.", []), (f"Mail {invented[0]}.uk", ["email address"]), (f"Mail anna{invented[0]}", ["email address"]), (f"{invented[0]} and bob@shop~.org".replace("~", ""), ["email address"])):
+        assert scan.rules_matched({"text": text}, "Jane Doe", invented) == expected, text
+
+
 def test_repeats(page):
     """A repeat that is taken gets the next number, and a run that is on the page keeps its own."""
     def run(page_id, **changes):
@@ -141,6 +148,7 @@ def test_move(folder, page):
 
     real_run, traces.subprocess.run = traces.subprocess.run, fake_send
     traces.owner_name = lambda: "Jane Doe"
+    traces.INVENTED = folder / "no-list"
     raw = folder / "completed_a2_t1.jsonl"
     good = raw.read_text()
     for secret, rule in (("someone" + "@mail.org", "email address"), ("KGAT_" + "a1" * 10, "Kaggle token")):
@@ -218,6 +226,7 @@ with tempfile.TemporaryDirectory() as work:
         (run_folder / name).write_text("\n".join(lines))
     test_format(run_folder)
     test_scan()
+    test_invented_values()
     test_repeats(Path(work) / "index")
     traces.download_page = page_stand_in(Path(work) / "sent")
     test_move(run_folder, Path(work) / "sent")

@@ -38,11 +38,20 @@ def texts(value):
             yield from texts(item)
 
 
-def rules_matched(run, owner=None):
-    """The names of the rules that match anywhere in `run`. `owner` is the real name to look for, which is not in this repository."""
+def without(text, invented):
+    """`text` without the invented values, where they stand alone. Inside a longer word or address they stay, since that is another value."""
+    for value in invented:
+        text = re.sub(rf"(?<![\w.+@-]){re.escape(value)}(?![\w@-]|\.\w)", " ", text)
+    return text
+
+
+def rules_matched(run, owner=None, invented=()):
+    """The names of the rules that match anywhere in `run`. `owner` is the real name to look for, which is not in this repository.
+
+    `invented` holds exact values that were made up for a scenario and may stay."""
     rules = {**KEYS, **PERSONAL}
     words = (owner or "").split()
     if words:
         rules["name of the owner"] = r"(?i)\b(?:" + r"[\s._-]*".join(map(re.escape, words)) + "|" + re.escape(words[-1]) + r")\b"
-    everything = list(texts(run))
+    everything = [without(text, invented) for text in texts(run)]
     return [name for name, shape in rules.items() if any(re.search(shape, text) for text in everything)]

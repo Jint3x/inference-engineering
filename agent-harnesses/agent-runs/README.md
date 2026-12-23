@@ -197,6 +197,7 @@ $PY traces.py delete RUN           # cannot be undone
 - The same id replaces the run on the page. Removed runs stay in the Space's history, so nothing secret may go up.
   `scan.py` looks for keys, email addresses, phone numbers, home folders, private hosts and the owner's real name. It misses
   encoded text and keys without a known shape. Harmless text can match too: that run then waits for the user's decision.
+  Values that were made up for a scenario can pass: `invented-values.txt` in project storage lists them exactly, agreed before the runs.
 - The page's format is in the Space's own README. `page_format.py` and the page's scripts were last checked on 2026-12-23 at 15:08 UTC.
 - The five runs sent before that have no `context_tokens`, and all are repeat 1. They stay as they are, so `check` reports them as different.
 - To compare agent versions, `run.json` needs `harness`, for example `opencode 1.19.6`.

@@ -26,6 +26,7 @@ from scan import rules_matched
 
 OWNER = "jint3x"
 FOLDER = Path("/mnt/project-files/agent-traces")
+INVENTED = Path("/mnt/project-files/agent-harnesses/invented-values.txt")  # agreed before the runs, one exact value per line
 PAGE = os.environ.get("TRACE_PAGE", "")  # OWNER/SPACE. The page is private, so its name is not in this public repository.
 PAGE_INDEX = "data/index.json"
 # Fingerprints of the page's files that these scripts were checked against. The two scripts run next to the login for the page,
@@ -129,9 +130,19 @@ def owner_name():
     return name
 
 
+def invented_values():
+    lines = INVENTED.read_text().splitlines() if INVENTED.is_file() else []
+    values = [line.strip() for line in lines if line.strip() and not line.startswith("# ")]
+    if short := [value for value in values if len(value) < 8]:
+        raise SystemExit(f"{INVENTED.name} has {len(short)} values under 8 characters, which could hide real ones. Nothing was sent.")
+    return values
+
+
 def scan(runs):
-    owner = owner_name()
-    if found := {run["id"]: rules for run in runs if (rules := rules_matched(run, owner))}:
+    owner, invented = owner_name(), invented_values()
+    if "name of the owner" in rules_matched({"list": invented}, owner):
+        raise SystemExit(f"{INVENTED.name} holds the owner's real name, which must never pass. Nothing was sent.")
+    if found := {run["id"]: rules for run in runs if (rules := rules_matched(run, owner, invented))}:
         raise SystemExit("\n".join(f"{page_id}: matched {', '.join(rules)}." for page_id, rules in found.items()) + "\nNothing was sent.")
 
 
