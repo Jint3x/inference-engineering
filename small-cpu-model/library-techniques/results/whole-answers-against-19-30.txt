@@ -1,0 +1,82 @@
+== request 0, code
+round 1  main           40.7 with guesses    24.3 one by one
+round 1  exact          50.4 with guesses    32.0 one by one
+round 2  exact          48.5 with guesses    31.7 one by one
+round 2  main           42.9 with guesses    24.1 one by one
+round 3  main           38.4 with guesses    21.5 one by one
+round 3  exact          50.7 with guesses    34.6 one by one
+round 4  exact          44.3 with guesses    28.7 one by one
+round 4  main           40.4 with guesses    24.2 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+main           40.5 with guesses (1.000x)     24.1 one by one (1.000x)   same answer as main's first run: 3 of 4, as its own first: 3
+exact          49.5 with guesses (1.184x)     31.9 one by one (1.316x)   same answer as main's first run: 0 of 4, as its own first: 4
+
+== request 1, thinking
+round 1  main           34.3 with guesses    24.3 one by one
+round 1  exact          33.4 with guesses    24.9 one by one
+round 2  exact          42.9 with guesses    31.9 one by one
+round 2  main           32.5 with guesses    23.7 one by one
+round 3  main           32.9 with guesses    24.8 one by one
+round 3  exact          36.2 with guesses    27.4 one by one
+round 4  exact          38.0 with guesses    27.3 one by one
+round 4  main           14.8 with guesses     9.6 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+main           32.7 with guesses (1.000x)     24.0 one by one (1.000x)   same answer as main's first run: 2 of 4, as its own first: 2
+exact          37.1 with guesses (1.210x)     27.4 one by one (1.225x)   same answer as main's first run: 4 of 4, as its own first: 4
+
+== request 2, chat
+round 1  main           20.7 with guesses    19.0 one by one
+round 1  exact          24.4 with guesses    23.1 one by one
+round 2  exact          26.8 with guesses    25.7 one by one
+round 2  main           20.8 with guesses    21.4 one by one
+round 3  main           22.9 with guesses    22.1 one by one
+round 3  exact          26.6 with guesses    27.4 one by one
+round 4  exact          28.1 with guesses    29.0 one by one
+round 4  main           21.0 with guesses    21.5 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+main           20.9 with guesses (1.000x)     21.4 one by one (1.000x)   same answer as main's first run: 1 of 4, as its own first: 1
+exact          26.7 with guesses (1.234x)     26.5 one by one (1.228x)   same answer as main's first run: 0 of 4, as its own first: 4
+
+== request 3, story
+round 1  main           23.4 with guesses    22.5 one by one
+round 1  exact          19.4 with guesses    20.3 one by one
+round 2  exact          28.3 with guesses    30.7 one by one
+round 2  main           22.1 with guesses    21.5 one by one
+round 3  main           25.0 with guesses    24.1 one by one
+round 3  exact          23.9 with guesses    24.5 one by one
+round 4  exact          25.1 with guesses    26.6 one by one
+round 4  main           23.7 with guesses    23.8 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+main           23.5 with guesses (1.000x)     23.1 one by one (1.000x)   same answer as main's first run: 1 of 4, as its own first: 1
+exact          24.5 with guesses (1.008x)     25.6 one by one (1.067x)   same answer as main's first run: 0 of 4, as its own first: 4
+
+== request 4, file edit
+round 1  main           41.1 with guesses    21.2 one by one
+round 1  exact          38.6 with guesses    21.9 one by one
+round 2  exact          38.6 with guesses    23.7 one by one
+round 2  main           41.3 with guesses    21.3 one by one
+round 3  main           46.3 with guesses    23.2 one by one
+round 3  exact          40.1 with guesses    22.2 one by one
+round 4  exact          43.0 with guesses    24.5 one by one
+round 4  main           40.8 with guesses    21.3 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+main           41.2 with guesses (1.000x)     21.3 one by one (1.000x)   same answer as main's first run: 4 of 4, as its own first: 4
+exact          39.4 with guesses (0.937x)     22.9 one by one (1.073x)   same answer as main's first run: 4 of 4, as its own first: 4
+
+== agent request 0, 2,495 tokens
+round 1  main           22.7 with guesses    20.2 one by one
+round 1  exact          23.2 with guesses    23.8 one by one
+round 2  exact          24.3 with guesses    24.5 one by one
+round 2  main           26.0 with guesses    19.9 one by one
+round 3  main           21.5 with guesses    19.7 one by one
+round 3  exact          24.4 with guesses    22.1 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+main           22.7 with guesses (1.000x)     19.9 one by one (1.000x)   same answer as main's first run: 2 of 3, as its own first: 2
+exact          24.3 with guesses (1.022x)     23.8 one by one (1.178x)   same answer as main's first run: 0 of 3, as its own first: 3
+

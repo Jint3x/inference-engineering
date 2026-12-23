@@ -1,0 +1,92 @@
+== new engine: built-in against measured table, short requests
+request 0, 31 words of prompt, 160 written: built-in 47.2 tokens/s (40 passes, 142 guesses), measured table 47.7 (40, 137), gain 1.025x (quarters 1.010 to 1.046), same words
+request 1, 52 words of prompt, 160 written: built-in 42.0 tokens/s (51 passes, 149 guesses), measured table 41.2 (56, 133), gain 0.996x (quarters 0.941 to 1.030), same words
+request 2, 34 words of prompt, 160 written: built-in 37.4 tokens/s (70 passes, 127 guesses), measured table 35.9 (88, 106), gain 0.954x (quarters 0.934 to 0.963), same words
+
+== the same, agent requests (0 with 160 words and 9 rounds, 1 and 2 with 120 and 7)
+request 0, 2495 words of prompt, 160 written: built-in 31.1 tokens/s (54 passes, 145 guesses), measured table 31.1 (56, 135), gain 1.031x (quarters 0.998 to 1.058), same words
+request 1, 4603 words of prompt, 120 written: built-in 26.0 tokens/s (38 passes, 107 guesses), measured table 27.0 (40, 91), gain 1.039x (quarters 1.020 to 1.055), same words
+request 2, 5394 words of prompt, 120 written: built-in 27.5 tokens/s (36 passes, 108 guesses), measured table 26.3 (41, 98), gain 0.975x (quarters 0.949 to 1.010), same words
+
+== older engine, agent request 0
+round 1  old            26.4 with guesses    27.3 one by one
+round 1  table          30.0 with guesses    28.2 one by one
+round 2  table          26.8 with guesses    25.8 one by one
+round 2  old            24.0 with guesses    23.2 one by one
+round 3  old            26.8 with guesses    25.3 one by one
+round 3  table          23.5 with guesses    22.7 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+old            26.4 with guesses (1.000x)     25.3 one by one (1.000x)   same answer as old's first run: 3 of 3, as its own first: 3
+table          26.8 with guesses (1.117x)     25.8 one by one (1.033x)   same answer as old's first run: 3 of 3, as its own first: 3
+
+== older engine, agent request 1
+round 1  old            22.7 with guesses    22.9 one by one
+round 1  table          20.8 with guesses    21.7 one by one
+round 2  table          22.8 with guesses    23.4 one by one
+round 2  old            22.4 with guesses    22.4 one by one
+round 3  old            22.6 with guesses    22.5 one by one
+round 3  table          24.3 with guesses    24.2 one by one
+round 4  table          22.6 with guesses    21.9 one by one
+round 4  old            22.4 with guesses    21.4 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+old            22.5 with guesses (1.000x)     22.4 one by one (1.000x)   same answer as old's first run: 4 of 4, as its own first: 4
+table          22.7 with guesses (1.013x)     22.6 one by one (1.034x)   same answer as old's first run: 4 of 4, as its own first: 4
+
+== older engine, agent request 2
+round 1  old            19.9 with guesses    19.6 one by one
+round 1  table          23.1 with guesses    22.4 one by one
+round 2  table          24.4 with guesses    22.0 one by one
+round 2  old            19.1 with guesses    20.8 one by one
+round 3  old            21.6 with guesses    21.6 one by one
+round 3  table          23.2 with guesses    21.3 one by one
+round 4  table          20.7 with guesses    21.0 one by one
+round 4  old            20.1 with guesses    21.5 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+old            20.0 with guesses (1.000x)     21.1 one by one (1.000x)   same answer as old's first run: 4 of 4, as its own first: 4
+table          23.1 with guesses (1.117x)     21.6 one by one (1.022x)   same answer as old's first run: 4 of 4, as its own first: 4
+
+== older engine, request 4
+round 1  old            48.7 with guesses    30.0 one by one
+round 1  table          48.8 with guesses    29.7 one by one
+round 2  table          46.4 with guesses    30.0 one by one
+round 2  old            47.9 with guesses    29.6 one by one
+round 3  old            45.4 with guesses    27.8 one by one
+round 3  table          48.8 with guesses    30.3 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+old            47.9 with guesses (1.000x)     29.6 one by one (1.000x)   same answer as old's first run: 3 of 3, as its own first: 3
+table          48.8 with guesses (1.002x)     30.0 one by one (1.014x)   same answer as old's first run: 3 of 3, as its own first: 3
+
+== measured pass times after 600 words
+ 1 words:   36.1 ms = 1.00 passes of one word, table says 1.00
+ 2 words:   53.1 ms = 1.47 passes of one word, table says 1.46
+ 3 words:   68.3 ms = 1.89 passes of one word, table says 1.78
+ 4 words:   83.8 ms = 2.32 passes of one word, table says 2.12
+ 5 words:   97.5 ms = 2.70 passes of one word, table says 2.47
+ 6 words:  109.5 ms = 3.04 passes of one word, table says 2.78
+ 7 words:  124.9 ms = 3.46 passes of one word, table says 3.08
+ 8 words:  134.3 ms = 3.72 passes of one word, table says 3.28
+ 9 words:  148.2 ms = 4.11 passes of one word, table says 3.60
+10 words:  157.4 ms = 4.36 passes of one word, table says 3.90
+12 words:  176.7 ms = 4.90 passes of one word, table says 4.40
+14 words:  204.0 ms = 5.65 passes of one word, table says 4.91
+16 words:  225.0 ms = 6.24 passes of one word, table says 5.41
+
+== after 3,000 words
+ 1 words:   39.8 ms = 1.00 passes of one word, table says 1.00
+ 2 words:   60.8 ms = 1.53 passes of one word, table says 1.45
+ 3 words:   75.9 ms = 1.91 passes of one word, table says 1.77
+ 4 words:   94.1 ms = 2.36 passes of one word, table says 2.11
+ 5 words:  116.0 ms = 2.91 passes of one word, table says 2.46
+ 6 words:  136.7 ms = 3.43 passes of one word, table says 2.77
+ 7 words:  156.3 ms = 3.93 passes of one word, table says 3.07
+ 8 words:  176.8 ms = 4.44 passes of one word, table says 3.28
+ 9 words:  189.1 ms = 4.75 passes of one word, table says 3.60
+10 words:  205.2 ms = 5.16 passes of one word, table says 3.91
+12 words:  246.1 ms = 6.18 passes of one word, table says 4.42
+14 words:  283.1 ms = 7.11 passes of one word, table says 4.93
+16 words:  302.7 ms = 7.60 passes of one word, table says 5.44
+

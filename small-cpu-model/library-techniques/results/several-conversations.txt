@@ -1,0 +1,76 @@
+== two agent requests cut to 400 tokens
+one after another, plain  :  24.0 tokens/s together, 1.00 words checked per pass, 42 ms per pass, 0 ms of it guessing
+ 25.2 tokens/s together, 1.00 words checked per pass, 40 ms per pass, 0 ms of it guessing
+   -> 24.6 tokens/s over all
+one after another, guesses:  15.0 tokens/s together, 2.83 words checked per pass, 89 ms per pass, 16 ms of it guessing
+ 25.3 tokens/s together, 2.61 words checked per pass, 82 ms per pass, 14 ms of it guessing
+   -> 18.8 tokens/s over all
+all in one pass  , plain  :  32.7 tokens/s together, 2.00 words checked per pass, 61 ms per pass, 0 ms of it guessing
+all in one pass  , guesses:  23.6 tokens/s together, 4.28 words checked per pass, 113 ms per pass, 22 ms of it guessing
+one after another, plain  :  24.1 tokens/s together, 1.00 words checked per pass, 42 ms per pass, 0 ms of it guessing
+ 20.5 tokens/s together, 1.00 words checked per pass, 49 ms per pass, 0 ms of it guessing
+   -> 22.2 tokens/s over all
+one after another, guesses:  12.6 tokens/s together, 2.86 words checked per pass, 106 ms per pass, 21 ms of it guessing
+ 25.6 tokens/s together, 2.61 words checked per pass, 82 ms per pass, 16 ms of it guessing
+   -> 16.9 tokens/s over all
+all in one pass  , plain  :  32.7 tokens/s together, 2.00 words checked per pass, 61 ms per pass, 0 ms of it guessing
+all in one pass  , guesses:  20.6 tokens/s together, 4.28 words checked per pass, 129 ms per pass, 31 ms of it guessing
+the answers are the same words in all modes
+
+== four short requests
+one after another, plain  :  27.2 tokens/s together, 1.00 words checked per pass, 37 ms per pass, 0 ms of it guessing
+ 27.8 tokens/s together, 1.00 words checked per pass, 36 ms per pass, 0 ms of it guessing
+ 26.2 tokens/s together, 1.00 words checked per pass, 38 ms per pass, 0 ms of it guessing
+ 27.1 tokens/s together, 1.00 words checked per pass, 37 ms per pass, 0 ms of it guessing
+   -> 27.1 tokens/s over all
+one after another, guesses:  46.0 tokens/s together, 6.27 words checked per pass, 126 ms per pass, 16 ms of it guessing
+ 38.1 tokens/s together, 5.86 words checked per pass, 120 ms per pass, 15 ms of it guessing
+ 28.6 tokens/s together, 3.14 words checked per pass, 77 ms per pass, 14 ms of it guessing
+ 24.4 tokens/s together, 2.32 words checked per pass, 71 ms per pass, 16 ms of it guessing
+   -> 32.3 tokens/s over all
+all in one pass  , plain  :  39.5 tokens/s together, 4.00 words checked per pass, 101 ms per pass, 0 ms of it guessing
+all in one pass  , guesses:  36.7 tokens/s together, 8.10 words checked per pass, 179 ms per pass, 41 ms of it guessing
+one after another, plain  :  27.0 tokens/s together, 1.00 words checked per pass, 37 ms per pass, 0 ms of it guessing
+ 24.4 tokens/s together, 1.00 words checked per pass, 41 ms per pass, 0 ms of it guessing
+ 23.8 tokens/s together, 1.00 words checked per pass, 42 ms per pass, 0 ms of it guessing
+ 27.9 tokens/s together, 1.00 words checked per pass, 36 ms per pass, 0 ms of it guessing
+   -> 25.7 tokens/s over all
+one after another, guesses:  55.7 tokens/s together, 6.27 words checked per pass, 105 ms per pass, 11 ms of it guessing
+ 43.5 tokens/s together, 5.86 words checked per pass, 105 ms per pass, 12 ms of it guessing
+ 27.5 tokens/s together, 3.14 words checked per pass, 80 ms per pass, 14 ms of it guessing
+ 25.8 tokens/s together, 2.33 words checked per pass, 69 ms per pass, 15 ms of it guessing
+   -> 34.5 tokens/s over all
+all in one pass  , plain  :  41.1 tokens/s together, 4.00 words checked per pass, 97 ms per pass, 0 ms of it guessing
+all in one pass  , guesses:  38.3 tokens/s together, 8.10 words checked per pass, 171 ms per pass, 38 ms of it guessing
+one after another, plain  :  24.5 tokens/s together, 1.00 words checked per pass, 41 ms per pass, 0 ms of it guessing
+ 26.7 tokens/s together, 1.00 words checked per pass, 37 ms per pass, 0 ms of it guessing
+ 27.0 tokens/s together, 1.00 words checked per pass, 37 ms per pass, 0 ms of it guessing
+ 28.4 tokens/s together, 1.00 words checked per pass, 35 ms per pass, 0 ms of it guessing
+   -> 26.6 tokens/s over all
+one after another, guesses:  51.1 tokens/s together, 6.27 words checked per pass, 114 ms per pass, 14 ms of it guessing
+ 40.7 tokens/s together, 5.86 words checked per pass, 112 ms per pass, 14 ms of it guessing
+ 28.8 tokens/s together, 3.14 words checked per pass, 77 ms per pass, 14 ms of it guessing
+ 27.8 tokens/s together, 2.33 words checked per pass, 64 ms per pass, 13 ms of it guessing
+   -> 34.8 tokens/s over all
+all in one pass  , plain  :  40.0 tokens/s together, 4.00 words checked per pass, 100 ms per pass, 0 ms of it guessing
+all in one pass  , guesses:  37.6 tokens/s together, 8.10 words checked per pass, 174 ms per pass, 40 ms of it guessing
+the answers are the same words in all modes
+
+== prompt pieces and answers in one pass, 1,200 words of text
+  1 words of A,   0 of B: 37.8 ms
+  2 words of A,   0 of B: 57.3 ms
+  4 words of A,   0 of B: 86.4 ms
+  8 words of A,   0 of B: 153.4 ms
+  1 words of A,   1 of B: 59.9 ms
+  2 words of A,   2 of B: 92.5 ms
+  4 words of A,   4 of B: 146.0 ms
+  0 words of A,  16 of B: 248.8 ms
+  0 words of A,  32 of B: 398.2 ms
+  0 words of A,  64 of B: 722.2 ms
+  0 words of A, 128 of B: 1312.2 ms
+  1 words of A,  16 of B: 247.2 ms
+  4 words of A,  16 of B: 277.4 ms
+  4 words of A,  32 of B: 421.5 ms
+  4 words of A,  64 of B: 782.3 ms
+  4 words of A, 124 of B: 1329.7 ms
+

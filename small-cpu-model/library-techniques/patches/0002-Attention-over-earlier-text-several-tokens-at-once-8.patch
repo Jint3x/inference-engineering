@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jint3x <65330793+Jint3x@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:42:36 +0000
+Subject: [PATCH] Attention over earlier text: several tokens at once, 8
+ queries side by side, prefetch
+
+---
+ draft.h  |  2 +-
+ engine.h | 54 +++++++++++++++++++++++++++++++++++++-----------------
+ 2 files changed, 38 insertions(+), 18 deletions(-)
+
+diff --git a/draft.h b/draft.h
+index 986de1c..7da0505 100644
+--- a/draft.h
++++ b/draft.h
+@@ -96,7 +96,7 @@ struct Draft {
+                 e.pool.barrier();
+                 const int total = pos + M, blocks = (total + 15) / 16, a = blocks * t / T * 16, b = std::min(total, blocks * (t + 1) / T * 16);
+                 if (e.store.K) e.look_together(t, LAYERS + l, M, [&](int) { return total; });
+-                else for (int m = 0; m < M; m++) for (int h = 0; h < KVH; h++) e.look_back(LAYERS + l, h, e.qg + (size_t) m * 2 * QD, a, b, e.part[t][m]);
++                else for (int h = 0; h < KVH; h++) e.look_back(LAYERS + l, h, e.qg, M, a, b, b, e.part[t]);
+                 e.pool.barrier();
+                 for (int m = 0; m < M; m++) for (int h = h0; h < h1; h++) e.merge(m, h, nullptr);
+                 memset(acc, 0, (size_t) M * D * 4); for (int m = 0; m < M; m++) py[m] = acc + (size_t) m * D;
+diff --git a/engine.h b/engine.h
+index 9cc6b03..59040c3 100644
+--- a/engine.h
++++ b/engine.h
+@@ -50,7 +50,7 @@ struct Rough { int dims = 0; float base = 1; size_t block = 0; const uint8_t * d
+ struct Mlp { Mat gate_up, down; const uint8_t * slices = nullptr; size_t slice = 0; int n = 0; };                // slice = 32 hidden units: 2 gate, 2 up strips, 1 down group
+ struct Layer { Mat kv, q_gate, out; Mlp shared; std::vector<Mlp> experts; const float * norm1, * norm2; const uint16_t * router; const float * bias; };
+ 
+-constexpr int MAX_BATCH = 128;
++constexpr int MAX_BATCH = 128, SOME = 4;   // SOME: tokens a thread looks back for at once when it reads many
+ // Which stored width each part uses: "attn,kv,out,exp,down,shared,dense,head"
+ struct Widths { int b[8] = {4, 4, 4, 4, 4, 4, 4, 4}; Widths() {} explicit Widths(const char * s) { for (int i = 0; i < 8 && s; i++) { b[i] = atoi(s); s = strchr(s, ','); if (s) s++; } } };
+ 
+@@ -166,26 +166,43 @@ struct Engine {
+         if (to) { std::atomic<size_t> i{0}; pool.run([&](int) { for (size_t k; (k = i.fetch_add(1)) < parts.size();) { auto & p = parts[k]; if (in) memcpy(p[0], p[1], (size_t) p[2]); else memcpy(p[1], p[0], (size_t) p[2]); } }); }
+         return at;
+     }
+-    // Attention of the 16 query heads of key head h over positions from..to-1 (from is a multiple of 16), without normalizing
+-    void look_back(int l, int h, const float * query, int from, int to, Partial & P) {
+-        constexpr int Q = HEADS / KVH; const int n = to - from; float * const mx = P.max + h * Q, * const sm = P.sum + h * Q;
+-        for (int i = 0; i < Q; i++) { mx[i] = -INFINITY; sm[i] = 0; memset(P.out[h * Q + i], 0, HD * 4); }
++    // Attention of the 16 query heads of key head h over positions from..to-1 (from is a multiple of 16), without normalizing. M tokens at once,
++    // so that keys and values are fetched and converted once: token m sees only positions before seen + m.
++    void look_back(int l, int h, const float * query, int M, int from, int to, int seen, Partial * P) {
++        constexpr int Q = HEADS / KVH; const int n = to - from, q0 = h * Q;
++        for (int m = 0; m < M; m++) for (int i = 0; i < Q; i++) { P[m].max[q0 + i] = -INFINITY; P[m].sum[q0 + i] = 0; memset(P[m].out[q0 + i], 0, HD * 4); }
+         if (n <= 0) return;
+-        static thread_local std::vector<float> sv; sv.resize((size_t) Q * ((n + 15) / 16 * 16 + 16)); float * S = (float *) (((uintptr_t) sv.data() + 63) & ~(uintptr_t) 63); const int row = (n + 15) / 16 * 16;
+-        XQ<HD> q[Q]; for (int i = 0; i < Q; i++) quantize<HD>(query + (size_t) (h * Q + i) * 2 * HD, q[i]);
+-        const size_t at = (size_t) (l * KVH + h) * max_ctx + from; const __m512 f = _mm512_set1_ps(1 / std::sqrt((float) HD)); __m512 vm[Q]; for (auto & v : vm) v = _mm512_set1_ps(-INFINITY);
+-        for (int b = 0; b < (n + 15) / 16; b++) {
+-            const uint8_t * kb = keys + (at / 16 + b) * 2048; const float * ks = key_scale + (at / 16 + b) * 64; const __mmask16 k = n - b * 16 >= 16 ? 0xffff : (1u << (n - b * 16)) - 1; __m512 a[Q]; for (auto & v : a) v = _mm512_setzero_ps();
+-            for (int g = 0; g < 4; g++) { __m512i w[8]; for (int i = 0; i < 8; i++) w[i] = _mm512_load_si512(kb + g * 512 + i * 64); const __m512 sc = _mm512_load_ps(ks + g * 16);
+-                for (int i = 0; i < Q; i++) a[i] = _mm512_fmadd_ps(_mm512_cvtepi32_ps(_mm512_sub_epi32(dot8(w, q[i].q + g * G), _mm512_set1_epi32(q[i].off[g]))), _mm512_mul_ps(sc, _mm512_set1_ps(q[i].scale[g])), a[i]); }
+-            for (int i = 0; i < Q; i++) { const __m512 v = _mm512_mask_mul_ps(_mm512_set1_ps(-INFINITY), k, a[i], f); _mm512_store_ps(S + (size_t) i * row + b * 16, v); vm[i] = _mm512_max_ps(vm[i], v); }
++        const int row = (n + 15) / 16 * 16; static thread_local std::vector<float> sv; sv.resize((size_t) M * Q * row + 16); float * S = (float *) (((uintptr_t) sv.data() + 63) & ~(uintptr_t) 63);
++        XQ<HD> q[8 * Q]; __m512 vm[8 * Q]; for (int m = 0; m < M; m++) for (int i = 0; i < Q; i++) { quantize<HD>(query + (size_t) m * 2 * QD + (size_t) (q0 + i) * 2 * HD, q[m * Q + i]); vm[m * Q + i] = _mm512_set1_ps(-INFINITY); }
++        const size_t at = (size_t) (l * KVH + h) * max_ctx + from; const __m512 f = _mm512_set1_ps(1 / std::sqrt((float) HD));
++        for (int b = 0; b < row / 16; b++) {
++            const uint8_t * kb = keys + (at / 16 + b) * 2048; const float * ks = key_scale + (at / 16 + b) * 64;
++            // the keys further on, and the values of the next positions for the second pass
++            #pragma GCC unroll 32
++            for (int i = 0; i < 2048; i += 64) { _mm_prefetch((const char *) kb + 4 * 2048 + i, _MM_HINT_T0); _mm_prefetch((const char *) vals + (at + b * 16) * HD + 2048 + i, _MM_HINT_T1); }
++            for (int i = 0; i < 256; i += 64) { _mm_prefetch((const char *) (ks + 4 * 64) + i, _MM_HINT_T0); _mm_prefetch((const char *) (val_scale + (at + b * 16 + 16) * 4) + i, _MM_HINT_T1); }
++            for (int m = 0; m < M; m++) {
++                const int left = std::min(to, seen + m) - from - b * 16; const __mmask16 k = left >= 16 ? 0xffff : left <= 0 ? 0 : (1u << left) - 1; __m512 a[Q]; for (auto & v : a) v = _mm512_setzero_ps();
++                for (int g = 0; g < 4; g++) { __m512i w[8]; for (int i = 0; i < 8; i++) w[i] = _mm512_load_si512(kb + g * 512 + i * 64); const __m512 sc = _mm512_load_ps(ks + g * 16);
++                    for (int i = 0; i < Q; i++) { const XQ<HD> & x = q[m * Q + i]; a[i] = _mm512_fmadd_ps(_mm512_cvtepi32_ps(_mm512_sub_epi32(dot8(w, x.q + g * G), _mm512_set1_epi32(x.off[g]))), _mm512_mul_ps(sc, _mm512_set1_ps(x.scale[g])), a[i]); } }
++                for (int i = 0; i < Q; i++) { const __m512 v = _mm512_mask_mul_ps(_mm512_set1_ps(-INFINITY), k, a[i], f); _mm512_store_ps(S + (size_t) (m * Q + i) * row + b * 16, v); vm[m * Q + i] = _mm512_max_ps(vm[m * Q + i], v); }
++            }
+         }
+-        for (int i = 0; i < Q; i++) { mx[i] = _mm512_reduce_max_ps(vm[i]); const __m512 m = _mm512_set1_ps(mx[i]); __m512 s = _mm512_setzero_ps(); for (int b = 0; b < row; b += 16) { float * p = S + (size_t) i * row + b; const __m512 v = _mm512_load_ps(p), e = _mm512_maskz_mov_ps(_mm512_cmp_ps_mask(v, _mm512_set1_ps(-1e30f), _CMP_GT_OQ), exp_ps(_mm512_sub_ps(v, m))); _mm512_store_ps(p, e); s = _mm512_add_ps(s, e); } sm[i] = _mm512_reduce_add_ps(s); }
++        for (int u = 0; u < M * Q; u++) { const float mx = _mm512_reduce_max_ps(vm[u]); const __m512 m = _mm512_set1_ps(mx); __m512 s = _mm512_setzero_ps(); for (int b = 0; b < row; b += 16) { float * p = S + (size_t) u * row + b; const __m512 v = _mm512_load_ps(p), e = _mm512_maskz_mov_ps(_mm512_cmp_ps_mask(v, _mm512_set1_ps(-1e30f), _CMP_GT_OQ), exp_ps(_mm512_sub_ps(v, m))); _mm512_store_ps(p, e); s = _mm512_add_ps(s, e); } P[u / Q].max[q0 + u % Q] = mx; P[u / Q].sum[q0 + u % Q] = _mm512_reduce_add_ps(s); }
+         constexpr int C = 32; alignas(64) float V[C][16];
+         for (int b = 0; b < n; b += C) { const int e = std::min(C, n - b);
+             for (int d = 0; d < HD; d += 16) {
+                 for (int j = 0; j < e; j++) _mm512_store_ps(V[j], _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_cvtepi8_epi32(_mm_loadu_si128((const __m128i *) (vals + (at + b + j) * HD + d)))), _mm512_set1_ps(val_scale[(at + b + j) * 4 + d / 32])));
+-                for (int i = 0; i < Q; i++) { __m512 a = _mm512_load_ps(P.out[h * Q + i] + d); const float * p = S + (size_t) i * row + b; for (int j = 0; j < e; j++) a = _mm512_fmadd_ps(_mm512_set1_ps(p[j]), _mm512_load_ps(V[j]), a); _mm512_store_ps(P.out[h * Q + i] + d, a); }
++                for (int u = 0; u < M * Q; u += 8) {   // 8 queries side by side: one alone would wait for each addition to finish
++                    __m512 a[8]; const float * p = S + (size_t) u * row + b; Partial & O = P[u / Q]; const int o = q0 + u % Q;
++                    #pragma GCC unroll 8
++                    for (int k = 0; k < 8; k++) a[k] = _mm512_load_ps(O.out[o + k] + d);
++                    for (int j = 0; j < e; j++) { const __m512 v = _mm512_load_ps(V[j]);
++                        #pragma GCC unroll 8
++                        for (int k = 0; k < 8; k++) a[k] = _mm512_fmadd_ps(_mm512_set1_ps(p[(size_t) k * row + j]), v, a[k]); }
++                    #pragma GCC unroll 8
++                    for (int k = 0; k < 8; k++) _mm512_store_ps(O.out[o + k] + d, a[k]);
++                }
+             } }
+     }
+     // Thread t's part of what words 0..M-1 (queries in qg) see of the first seen(m) positions. Words whose positions are split in the same way go together.
+@@ -222,12 +239,15 @@ struct Engine {
+         const bool split = store.K || M <= 8;   // few tokens: every thread takes a range of earlier positions. Many: every thread takes some tokens.
+         if (split) {
+             if (store.K) look_together(t, l, M, [&](int m) { return pos + m + 1; });
+-            else for (int m = 0; m < M; m++) { const int n = pos + m + 1, blocks = (n + 15) / 16, a = blocks * t / T * 16, b = std::min(n, blocks * (t + 1) / T * 16); for (int h = 0; h < KVH; h++) look_back(l, h, qg + (size_t) m * 2 * QD, a, b, part[t][m]); }
++            else { const int n = pos + M, blocks = (n + 15) / 16, a = blocks * t / T * 16, b = std::min(n, blocks * (t + 1) / T * 16); for (int h = 0; h < KVH; h++) look_back(l, h, qg, M, a, b, pos + 1, part[t]); }
+             pool.barrier();
+         }
+         if (split) for (int m = 0; m < M; m++) for (int h = h0; h < h1; h++) merge(m, h, qg + (size_t) m * 2 * QD + h * 2 * HD + HD);
+         else {
+-            for (int m = t; m < M; m += T) { Partial & P = part[t][0]; for (int h = 0; h < KVH; h++) look_back(l, h, qg + (size_t) m * 2 * QD, 0, pos + m + 1, P); for (int h = 0; h < HEADS; h++) { float * o = z + (size_t) m * QD + h * HD; memcpy(o, P.out[h], HD * 4); finish(o, 1 / P.sum[h], qg + (size_t) m * 2 * QD + h * 2 * HD + HD); } }
++            const int some = std::clamp(M / (2 * T), 1, SOME);
++            for (int m0 = t * some; m0 < M; m0 += T * some) { const int c = std::min(some, M - m0);
++                for (int h = 0; h < KVH; h++) look_back(l, h, qg + (size_t) m0 * 2 * QD, c, 0, pos + m0 + c, pos + m0 + 1, part[t]);
++                for (int m = m0; m < m0 + c; m++) for (int h = 0; h < HEADS; h++) { const Partial & P = part[t][m - m0]; float * o = z + (size_t) m * QD + h * HD; memcpy(o, P.out[h], HD * 4); finish(o, 1 / P.sum[h], qg + (size_t) m * 2 * QD + h * 2 * HD + HD); } }
+             share_o.give(t, T, QD / G); pool.barrier();
+         }
+         float * a = acc[t]; memset(a, 0, (size_t) M * D * 4); for (int m = 0; m < M; m++) py[m] = a + (size_t) m * D;
+-- 
+2.43.0
+

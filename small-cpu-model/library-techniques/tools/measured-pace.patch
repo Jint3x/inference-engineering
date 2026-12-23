@@ -1,0 +1,30 @@
+diff --git a/lookup.h b/lookup.h
+index 9488698..68c5d94 100644
+--- a/lookup.h
++++ b/lookup.h
+@@ -30,7 +30,25 @@ struct Pace {
+     double one = 25, draft = 6, edge = EDGE; int skip = 0;   // milliseconds of a pass with one word and of one draft; edge: how much faster drafting has been lately
+     // Time of a pass with M words after n earlier ones, in passes with one word. The shape is measured (bench passes) and stays the
+     // same when the machine slows down, so only `one` is learned: a single slow pass then says nothing about its number of words.
++    // PACE names a file with the shape on this machine (written by stairs.cpp): how much more a pass with many words costs
++    // depends on the processor, on the length of the text and on how fast the engine has become for one word.
++    struct Table {
++        bool known = false; int n[2] = {0, 0}; double ms[2][MOST + 2] = {};   // two text lengths, in passes with one word at the shorter one
++        Table() {
++            FILE * f = getenv("PACE") ? fopen(getenv("PACE"), "r") : nullptr; if (!f) return;
++            int len, M, k = -1, last = 0; double x; while (fscanf(f, "%d %d %lf", &len, &M, &x) == 3) {
++                if (k < 0 || len != n[k]) { if (++k > 1) break; n[k] = len; last = 0; }
++                if (M <= last || M > MOST + 1) break;
++                for (int m = last + 1; m <= M; m++) ms[k][m] = last ? ms[k][last] + (x - ms[k][last]) * (m - last) / (M - last) : x;
++                last = M;
++            }
++            fclose(f); known = k == 1 && last == MOST + 1 && ms[0][MOST + 1] > 0 && n[1] > n[0]; const double one = ms[0][1]; if (known) for (auto & row : ms) for (double & y : row) y /= one; else fprintf(stderr, "PACE: the file is not a complete table, using the built-in one\n");
++        }
++        double at(int k, int M) const { return ms[k][std::min(M, MOST + 1)]; }
++    };
++    static Table & table() { static Table t; return t; }
+     static double shape(int M, int n) {
++        if (const Table & t = table(); t.known) return std::max(0.2, t.at(0, M) + (t.at(1, M) - t.at(0, M)) * (n - t.n[0]) / (t.n[1] - t.n[0]));
+         static constexpr double c[11] = {0, 1, 1.46, 1.78, 2.12, 2.47, 2.78, 3.08, 3.28, 3.6, 3.9};
+         return (M <= 10 ? c[M] : c[10] + 0.25 * (M - 10)) + n * (1.6e-5 + 0.8e-5 * M);
+     }
