@@ -22,4 +22,4 @@ First try on 2026-12-23: no speeds, all nine setups failed while loading.
   names it looks for, so the download was probably incomplete. The session log is lost, so this is a
   guess. `run.py` now stops if the download fails, and `--clean` frees disk space first.
 
-The next try is queued in `../gpu-worker/queue.txt`.
+The next try is queued in `../gpu-worker/queue.txt`, at 3.17 bits per weight to compare with IQ3_XXS.

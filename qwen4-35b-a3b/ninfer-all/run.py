@@ -20,6 +20,9 @@ FILES = {
     "table": ("WaveCut/Qwen4-35B-A3B-ngram-table-NInfer-all", "Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer"),
     "q4": ("WaveCut/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-NInfer-all", "Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer"),
     "iq3": (None, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer"),  # Made by convert_gguf.py.
+    # Made by attach_dflash2.py.
+    "iq3-d8": (None, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-DFlash2-q8_0-ninfer-v3.ninfer"),
+    "iq3-d4": (None, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-DFlash2-q4_0-ninfer-v3.ninfer"),
     "iq2": ("WaveCut/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-NInfer-all", "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-ninfer-v3.ninfer"),
 }
 SHARED_TABLE = f"/dev/shm/{FILES['table'][1]}"
@@ -34,6 +37,7 @@ ADAPTIVE = ["--spec", "mtp", "--draft-tokens", "6", "--draft-min-p", "0.5", "--a
 CAREFUL = ["--spec", "dflash2", "--draft-tokens", "6", "--draft-min-p", "0.85"]
 LONG = ["--max-context", "40960"]
 MANY = ["--max-context", "8192", "--max-concurrency", "8"]
+LANES = ["--max-context", "4096", "--max-concurrency", "16"]
 
 parser = argparse.ArgumentParser()
 parser.add_argument("setups", nargs="*")
@@ -57,6 +61,10 @@ def many(base):
     return {"parallel": parallel(base, [1, 4, 8], 384)}
 
 
+def totals(base):
+    return {"parallel": parallel(base, [1, 2, 8, 16], 384)}
+
+
 # The most important comparisons come first, in case the session ends early.
 SETUPS = {
     "tensor-none": ("q4", TENSOR + LONG + NONE, full),
@@ -71,9 +79,19 @@ SETUPS = {
     "tensor-host": ("q4", TENSOR + LONG + NONE + ["--tensor-parallel-transport", "host"], full),
     "tensor-mtp-adaptive": ("q4", TENSOR + LONG + ADAPTIVE, drafting),
     "tensor-dflash-careful": ("q4", TENSOR + LONG + CAREFUL, drafting),
-    "copies-iq3-none": ("iq3", COPIES + SHORT + NONE, drafting),
-    "copies-iq3-mtp3": ("iq3", COPIES + SHORT + MTP, drafting),
-    "copies-iq3-parallel": ("iq3", COPIES + SHORT + ["--max-concurrency", "4"] + NONE, many),
+    "iq3-copies-none": ("iq3", COPIES + SHORT + NONE, drafting),
+    "iq3-copies-mtp3": ("iq3", COPIES + SHORT + MTP, drafting),
+    "iq3-copies-dflash6": ("iq3-d4", COPIES + SHORT + DFLASH, drafting),
+    "iq3-copies-parallel": ("iq3", COPIES + NONE, totals),
+    "iq3-copies-parallel-mtp3": ("iq3", COPIES + MTP, totals),
+    "iq3-tensor-none": ("iq3", TENSOR + LONG + NONE, full),
+    "iq3-tensor-mtp3": ("iq3", TENSOR + LONG + MTP, drafting),
+    "iq3-tensor-dflash6": ("iq3-d8", TENSOR + LONG + DFLASH, drafting),
+    "iq3-layers-none": ("iq3", SPLIT + LONG + NONE, full),
+    "iq3-layers-mtp3": ("iq3", SPLIT + LONG + MTP, drafting),
+    "iq3-tensor-parallel": ("iq3", TENSOR + LANES + NONE, totals),
+    "iq3-tensor-parallel-mtp3": ("iq3", TENSOR + LANES + MTP, totals),
+    "iq3-layers-parallel": ("iq3", SPLIT + LANES + NONE, totals),
     "copies-iq2-mtp3": ("iq2", COPIES + SHORT + MTP, drafting),
     "copies-iq2-parallel": ("iq2", COPIES + SHORT + ["--max-concurrency", "4"] + NONE, many),
 }
@@ -107,6 +125,17 @@ def path(key):
     return attached[0] if attached and not repo else f"{MODELS}/{name}"
 
 
+def memory_steps(name, arguments):
+    """Ways to fit the setup, largest first. One IQ3 copy leaves only about 0.5 GiB of a T4 free."""
+    if not name.startswith("iq3-copies"):
+        return [arguments]
+    host = ["--embedding-residency", "host"]
+    if "parallel" in name:
+        return [arguments + host + ["--max-context", "2048", "--prefill-chunk", "256", "--max-concurrency", lanes]
+                for lanes in ("8", "4", "3", "2")]
+    return [arguments + host + ["--prefill-chunk", chunk] for chunk in ("1024", "512", "256")]
+
+
 names = options.setups or list(SETUPS)
 shell("which zstd || (apt-get update -qq; apt-get install -y -qq zstd) 2>&1 | tail -1")
 shell(f"test -d {ENGINE}/ninfer || zstd -dc $(find /kaggle/input -name eng.tar.zst) | tar x -C /tmp; ls {ENGINE}/ninfer")
@@ -125,10 +154,12 @@ for name in names:
             work = warmed(work)
         else:
             arguments = [*arguments, "--ngram-residency", "ram"]
-    command = [f"{ENGINE}/ninfer/ninfer-serve", path(model), "--ngram-table", path("table"),
-               "--kv-dtype", "int8", "--no-prefix-reuse", "--port", "8080", "--model-id", "m",
-               "--log-level", "debug", *arguments, *shlex.split(options.extra)]
-    measure(name, command, work, env={"LD_LIBRARY_PATH": LIBRARIES})
+    for step in memory_steps(name, arguments):
+        command = [f"{ENGINE}/ninfer/ninfer-serve", path(model), "--ngram-table", path("table"),
+                   "--kv-dtype", "int8", "--no-prefix-reuse", "--port", "8080", "--model-id", "m",
+                   "--log-level", "debug", *step, *shlex.split(options.extra)]
+        if "error" not in measure(name, command, work, env={"LD_LIBRARY_PATH": LIBRARIES}):
+            break
 for name in names:
     shell(f"grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-{name}.txt | cut -c1-300 | head -12")
 say("finished")

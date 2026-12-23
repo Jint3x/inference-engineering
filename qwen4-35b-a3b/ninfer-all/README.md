@@ -54,12 +54,22 @@ drafted tokens that was accepted:
 size. It chose direct writes into the other card's memory throughout: 15 µs up to about 30 KiB, 30 µs at
 about 90 KiB, 68 µs at about 280 KiB and 2.8 ms at 16 MiB (about 6 GB/s).
 
-## One copy per card
+## IQ3_XXS (queued)
 
-`convert_gguf.py` converts GSQ-RCO IQ3_XXS for NInfer-all on a CPU notebook. Its
+`convert_gguf.py` converts GSQ-RCO IQ3_XXS for NInfer-all on a CPU notebook, and `attach_dflash2.py`
+adds the DFlash2 drafter. The
 [model card](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) reports 100.2% of the
-original model's benchmark average, and 14.03 GB on the GPU (14.52 GB with the MTP layer). That
-should just fit one T4, so each card could hold a full copy and nothing would cross between them.
+original model's benchmark average. We have not checked that ourselves.
+
+At 14.03 GB on the GPU (14.52 GB with the MTP layer) it should just fit one T4. The `iq3-copies-*`
+setups put one copy on each card, so nothing crosses between them. To save memory they keep the token
+embedding in RAM and read prompts in smaller steps. The `iq3-tensor-*` and `iq3-layers-*` setups split
+one copy over both cards.
+
+**Which n-gram table.** These tests use the Q8_0 table (20.3 GiB), the largest that fits in Kaggle's
+31 GB of RAM. The [table's page](https://huggingface.co/WaveCut/Qwen4-35B-A3B-ngram-table-NInfer-all)
+recommends BF16 (38.2 GiB) and says never to use IQ4_NL with the GSQ-RCO models. Its own perplexity
+test shows no clear difference between the three.
 
 ## Running it
 
