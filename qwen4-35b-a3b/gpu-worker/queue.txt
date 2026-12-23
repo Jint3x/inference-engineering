@@ -1,0 +1,6 @@
+# <minutes allowed> <script> [arguments]
+90 ninfer-all/run.py
+40 ninfer-all/run.py layers-none tensor-none "--extra=--ngram-residency ram"
+80 exllamav3/run.py
+25 ninfer-all/convert_gguf.py /tmp/models
+40 ninfer-all/run.py copies-iq3-none copies-iq3-mtp3 copies-iq3-parallel
