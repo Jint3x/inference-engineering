@@ -1,8 +1,8 @@
 # Changing an engine or writing one
 
-From three pieces of work on MiniCPM5-15B-A2.5B in our containers on 2026-12-23: the llama.cpp patch, our own engine, and
-known techniques from a library tried on that engine. The last two are not on GitHub yet, their notes are in project storage
-under `small-cpu-model/custom-engine/` and `small-cpu-model/library-techniques/`.
+From three pieces of work on MiniCPM5-15B-A2.5B in our containers on 2026-12-23: the llama.cpp patch,
+[our own engine][engine], and known techniques from a library tried on that engine. The last one is not on GitHub yet, its
+notes are in project storage under `small-cpu-model/library-techniques/`.
 
 ## Include an identical variant in every comparison
 
@@ -65,6 +65,7 @@ Several harmless things change the last digits, and MiniCPM5 then picks other ex
 - Don't name a setting `TEMP`: other programs read that variable as a folder.
 - `--special` in llama-server breaks chat answers.
 - Look into a file before describing it. Notes said that our 4-bit model uses trellis codes, but only its last layer does.
-- **Confirmed.**
+- **Confirmed.** More: [our own engine][engine].
 
 [lspeed]: https://github.com/Jint3x/inference-engineering/blob/dd503e0/small-cpu-model/llama-cpp-speed/README.md
+[engine]: https://github.com/Jint3x/inference-engineering/blob/9037595/small-cpu-model/custom-engine/README.md
