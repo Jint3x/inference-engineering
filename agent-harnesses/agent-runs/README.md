@@ -8,7 +8,7 @@ The workflow for agent runs, agreed on 2026-12-23. Change this file when somethi
 | 2. Run agents | one notebook is one job: 2 medium tasks at the same time, one per OpenCode agent, about 200,000 tokens of context each, then it ends | tested on CPU notebooks, not yet with Qwen4 |
 | 3. Save | every trace to a private Kaggle dataset, every 3 minutes and at the end | works on Kaggle |
 | 4. Download | `traces.py fetch RUN` compares every file with its checksum | works |
-| 5. Put on the trace page | `traces.py publish RUN` converts the traces and sends them to a private Hugging Face Space | converting works, sending waits for a token |
+| 5. Put on the trace page | `traces.py publish RUN` converts the traces and sends them to a private Hugging Face Space | works, first used on three runs on 2026-12-23 |
 | 6. Delete from Kaggle | `traces.py delete RUN`, only once the raw files are in project storage and the page shows every trace | the checks work offline, but the relay does not allow the delete call yet |
 
 ## 1. The model server
@@ -111,18 +111,28 @@ $PY traces.py delete RUN           # cannot be undone
 
 | Page | From |
 |---|---|
-| experiment, case, repeat | task set, task, try |
+| title, case | task |
+| experiment, repeat | task set, try |
+| tags | harness, model, task set, container, agent |
 | status completed | the agent ended by itself, whether or not it solved the task |
 | status limit | stopped at the time limit |
 | status failed | OpenCode ended with an error |
 | status stopped | the trace has no end, because the notebook was stopped or died |
-| tokens | sums over all requests. `input` is what the server read anew, `cache_read` what it still knew |
-| notes | settings from `run.json` and the checksum of the raw trace |
+| stop reason | why it ended, in words |
+| scores | the hidden check. Only for runs whose `run.json` has its result, others show "not recorded" |
+| tokens | sums over all requests. `input` includes cached tokens and `output` includes reasoning, as the page wants it |
+| reasoning tokens | not recorded if the model thought but the server did not count it separately |
+| turns | finished requests to the model |
+| settings | model file, context, sampling, drafting and engine from `run.json` |
+| folder | only if there is an `opencode export` |
+| time of a step | as OpenCode recorded it |
+| notes | the run's name and the checksum of the raw trace |
 
 - The same id replaces the run on the page. Removed runs stay in the Space's history, so nothing secret may go up.
   `publish` stops if a trace contains something shaped like a key. The page's own script checks again.
-- Not checked against the page yet, because it is private: how it wants the fields of `model_error`, `tokens` and `scores`,
-  and where it keeps its runs. `check` looks through all JSON files in the Space's `data/` folder for the ids.
+- The page's format is in the Space's own README. `page_format.py` was compared with it on 2026-12-23.
+- Tool outputs over 100,000 characters are cut, and the page then says how long they were. The raw trace keeps all of it.
+- A command that ends with an exit code other than 0 does not count as a failed tool call. Its exit code is shown.
 
 ### Before deleting
 

@@ -60,7 +60,13 @@ def test_format(folder):
     limit = runs["limit"]
     assert limit["id"] == f"{RUN}_limit_a1_t1" and limit["steps"][0]["text"] == "Fix it" and limit["duration_s"] == 61
     assert limit["steps"][1]["error"] == "File not found" and "cut off" in limit["steps"][2]["error"]
-    assert limit["tokens"] == {"input": 3, "output": 2, "reasoning": 1, "cache_read": 7, "cache_write": 0}
+    assert limit["tokens"] == {"input": 10, "output": 3, "cache_read": 7, "cache_write": 0, "reasoning": 1}  # with cache, with reasoning
+    assert limit["title"] == "limit" and limit["stop_reason"] == "Time limit reached" and limit["ended_at"] == "2026-12-24T08:14:21Z"
+    long = page_format.tool_step(tool("completed", output="x" * 100_001, time={"start": 1798100000500, "end": 1798100002000}))
+    assert len(long["output"]) == 100_000 and long["output_full_chars"] == 100_001
+    assert long["time"] == "2026-12-24T08:13:20.500000Z" and long["duration_s"] == 1.5
+    assert page_format.scores({"solved": False, "check": "3 of 13 passed"}) == [
+        {"name": "solved", "value": 0, "passed": False, "explanation": "Hidden check: 3 of 13 passed"}]
     assert runs["failed"]["steps"][-1]["type"] == "model_error"
     assert runs["stopped"]["repeat"] == 2 and runs["stopped"]["duration_s"] == 5
 

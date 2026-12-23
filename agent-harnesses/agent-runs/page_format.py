@@ -15,6 +15,7 @@ from pathlib import Path
 
 from names import PAGE_ID, SETTINGS, TRACE
 
+MAX_OUTPUT = 100_000  # characters. The page's own script cuts longer outputs here and notes their full length.
 NOT_SHOWN = {"step-start", "step-finish", "snapshot", "patch"}  # step-finish is counted as tokens instead
 
 
@@ -35,7 +36,8 @@ def convert(path, settings, alone):
     single = {**settings, **settings.get("result", {})} if alone and "task" in settings else {}
 
     export = path.with_suffix(".export.json")
-    steps, finished_steps = from_export(export) if export.is_file() else from_events(lines)
+    session = json.loads(export.read_text()) if export.is_file() else None
+    steps, finished_steps = from_export(session) if session else from_events(lines)
     prompt = ours.get("start", single).get("prompt")
     if prompt:
         if steps and steps[0].get("role") == "user":
@@ -45,8 +47,8 @@ def convert(path, settings, alone):
     times = [line["timestamp"] / 1000 for line in lines if "timestamp" in line]
     if "start" in ours:
         started = ours["start"]["time"]
-    elif export.is_file():
-        started = json.loads(export.read_text())["info"]["time"]["created"] / 1000
+    elif session:
+        started = session["info"]["time"]["created"] / 1000
     elif times:
         started = times[0]
     else:
@@ -55,25 +57,33 @@ def convert(path, settings, alone):
     if seconds is None:  # cut off with the notebook: up to the last thing that was saved
         seconds = round(max(times, default=started) - started)
 
+    run_status, reason = outcome(ours.get("end"), single, finished_steps)
     run = {
         "id": page_id,
-        "title": f"{name['task']} ({name['model']}, container {name['container']}, agent {name['agent']}, try {name['attempt']})",
-        "agent": {"name": name["harness"]},
-        "model": {"name": name["model"]},
-        "started_at": datetime.fromtimestamp(int(started), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "status": status(ours.get("end"), single),
-        "steps": steps,
+        "title": name["task"],
         "experiment": name["tasks"],
         "case": name["task"],
         "repeat": int(name["attempt"]),
-        "tokens": add_tokens(finished_steps),
+        "agent": {"name": name["harness"], "version": settings.get("harness", "").removeprefix(name["harness"]).strip() or None},
+        "model": {"name": name["model"], "settings": model_settings(settings)},
+        "started_at": utc(int(started)),
+        "ended_at": utc(int(started) + seconds),
         "duration_s": seconds,
-        "tags": [name["harness"], name["model"], name["tasks"]],
-        "notes": notes(path, settings, single),
+        "environment": {"folder": session["info"]["directory"] if session else None},
+        "status": run_status,
+        "stop_reason": reason,
+        "scores": scores(single),
+        "tokens": add_tokens(finished_steps, steps),
+        "turns": len(finished_steps),
+        "tags": [name["harness"], name["model"], name["tasks"], f"container-{name['container']}", f"agent-{name['agent']}"],
+        "notes": notes(path, settings),
+        "steps": steps,
     }
-    if "solved" in single:
-        run["scores"] = {"solved": int(single["solved"])}
     return run
+
+
+def utc(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def read_lines(path):
@@ -99,15 +109,15 @@ def from_events(lines):
     steps, finished = [], []
     for line in in_order(lines):
         if line["type"] == "error":
-            steps.append({"type": "model_error", "text": as_text(line.get("error"))})
+            steps.append({"type": "model_error", "time": utc(line["timestamp"] / 1000), "text": as_text(line.get("error"))})
         elif "part" in line:
             add_part(line["part"], "assistant", steps, finished)
     return steps, finished
 
 
-def from_export(path):
+def from_export(session):
     steps, finished = [], []
-    for message in json.loads(path.read_text())["messages"]:
+    for message in session["messages"]:
         for part in message["parts"]:
             add_part(part, message["info"]["role"], steps, finished)
         if error := message["info"].get("error"):
@@ -118,27 +128,40 @@ def from_export(path):
 def add_part(part, role, steps, finished):
     kind = part["type"]
     if kind == "text":
-        steps.append({"type": "message", "role": role, "text": part["text"]})
+        steps.append({"type": "message", "role": role, "text": part["text"], **timing(part)})
     elif kind == "reasoning":
         if part["text"].strip():
-            steps.append({"type": "reasoning", "text": part["text"]})
+            steps.append({"type": "reasoning", "text": part["text"], **timing(part)})
     elif kind == "tool":
         steps.append(tool_step(part))
     elif kind == "compaction":
         steps.append({"type": "compaction"})
+    elif kind == "retry":
+        steps.append({"type": "model_error", "text": as_text(part["error"]), "attempts": part["attempt"]})
     elif kind == "step-finish":
-        finished.append(part["tokens"])
+        finished.append(part)
     elif kind not in NOT_SHOWN:
         raise ValueError(f"unknown part {kind!r}: decide in page_format.py how the page should show it")
 
 
+def timing(record):
+    """When a step began and how long it took, as far as OpenCode recorded it."""
+    time = record.get("time", {})
+    found = {"time": utc(time["start"] / 1000)} if "start" in time else {}
+    if "start" in time and "end" in time:
+        found["duration_s"] = (time["end"] - time["start"]) / 1000
+    return found
+
+
 def tool_step(part):
     state = part["state"]
-    step = {"type": "tool", "name": part["tool"], "input": state.get("input", {})}
+    step = {"type": "tool", "name": part["tool"], "input": state.get("input", {}), **timing(state)}
     if state["status"] in ("pending", "running"):
         step["error"] = "cut off: the agent was stopped before this ended"
     if "output" in state:
-        step["output"] = state["output"]
+        step["output"] = state["output"][:MAX_OUTPUT]
+        if len(state["output"]) > MAX_OUTPUT:
+            step["output_full_chars"] = len(state["output"])
     if "error" in state:
         step["error"] = as_text(state["error"])
     exit_code = (state.get("metadata") or {}).get("exit")
@@ -147,34 +170,60 @@ def tool_step(part):
     return step
 
 
-def status(end, single):
-    """completed: the agent ended by itself, whether or not it solved the task. stopped: it never reported an end."""
+def outcome(end, single, finished_steps):
+    """The page's status and stop_reason.
+
+    completed: the agent ended by itself, whether or not it solved the task. stopped: it never reported an end.
+    """
     if end:
         result = end["result"]
     elif "exit_code" in single:
         result = "time limit" if single.get("timed_out") else single["exit_code"]
     else:
-        return "stopped"
-    return {0: "completed", "time limit": "limit"}.get(result, "failed")
+        return "stopped", "The trace has no end: the notebook was stopped or died"
+    if result == "time limit":
+        return "limit", "Time limit reached"
+    if result != 0:
+        return "failed", f"The agent's program ended with exit code {result}"
+    last = finished_steps[-1].get("reason") if finished_steps else None
+    return "completed", {"stop": "The agent ended its turn"}.get(last, last)
 
 
-def add_tokens(finished_steps):
-    """Sums over all requests. `input` counts only what the server had to read anew, `cache_read` what it still knew."""
+def scores(single):
+    if "solved" not in single:
+        return []
+    check = single.get("check") or single.get("hidden_check")
+    return [{"name": "solved", "value": int(single["solved"]), "passed": bool(single["solved"]), "explanation": f"Hidden check: {check}" if check else None}]
+
+
+def add_tokens(finished_steps, steps):
+    """Sums over all requests, counted as the page wants them: `input` includes cached tokens, `output` includes reasoning."""
     def total(value):
-        return sum(value(tokens) for tokens in finished_steps)
-    return {"input": total(lambda t: t["input"]), "output": total(lambda t: t["output"]), "reasoning": total(lambda t: t["reasoning"]),
-            "cache_read": total(lambda t: t["cache"]["read"]), "cache_write": total(lambda t: t["cache"]["write"])}
+        return sum(value(step["tokens"]) for step in finished_steps)
+    read, written = total(lambda t: t["cache"]["read"]), total(lambda t: t["cache"]["write"])
+    reasoning = total(lambda t: t["reasoning"])
+    if not reasoning and any(step["type"] == "reasoning" for step in steps):
+        reasoning = None  # the server did not count it separately, it is part of the output
+    # OpenCode leaves cached tokens out of `input` and reasoning out of `output`.
+    return {"input": total(lambda t: t["input"]) + read + written, "output": total(lambda t: t["output"]) + (reasoning or 0),
+            "cache_read": read, "cache_write": written, "reasoning": reasoning}
 
 
-def notes(path, settings, single):
+def model_settings(settings):
+    wanted = ("model_file", "context", "sampling", "drafting", "engine")
+    return {key: first_line(settings[key]) for key in wanted if settings.get(key) is not None}
+
+
+def notes(path, settings):
     facts = [f"Run {settings['run']}"]
-    for key in ("model_file", "engine", "harness", "context", "drafting", "state_reason"):
-        if settings.get(key) is not None:
-            facts.append(f"{key.replace('_', ' ')}: {as_text(settings[key]).splitlines()[0]}")
-    if check := single.get("check") or single.get("hidden_check"):
-        facts.append(f"hidden check: {check}")
+    if settings.get("state_reason") is not None:
+        facts.append(f"state reason: {first_line(as_text(settings['state_reason']))}")
     facts.append(f"SHA-256 of the raw trace: {hashlib.sha256(path.read_bytes()).hexdigest()}")
     return "\n".join(facts)
+
+
+def first_line(value):
+    return value.splitlines()[0] if isinstance(value, str) and value else value
 
 
 def as_text(value):
