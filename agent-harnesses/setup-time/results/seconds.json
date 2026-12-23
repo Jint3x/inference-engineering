@@ -1,0 +1,4 @@
+{
+ "install, all steps at the same time": {"python 3.10 to 3.12": 5.8, "python packages": 5.9, "opencode": 6.9, "node packages": 34.4, "apt packages": 73.7},
+ "restore from the attached dataset, one after another": {"read the pack": 1.4, "unpack": 24.8, "install the apt packages": 50.0}
+}

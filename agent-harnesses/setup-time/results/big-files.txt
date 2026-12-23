@@ -1,0 +1,14 @@
+attached: [('gguf30-gm04-models', 23.4), ('loq-model-qwen38-hierophant', 21.7), ('gguf30-gm04-models', 0.0), ('gguf30-gm04-models', 0.0), ('gguf30-gm04-models', 0.0)]
+one reader, first 6 GB: 26 s
+  6291456000 bytes (6.3 GB, 5.9 GiB) copied, 25.6277 s, 245 MB/s
+four readers, next 6 GB: 16 s
+  1577058304 bytes (1.6 GB, 1.5 GiB) copied, 10.558 s, 149 MB/s
+  1577058304 bytes (1.6 GB, 1.5 GiB) copied, 12.282 s, 128 MB/s
+  1577058304 bytes (1.6 GB, 1.5 GiB) copied, 13.5381 s, 116 MB/s
+  1577058304 bytes (1.6 GB, 1.5 GiB) copied, 16.3173 s, 96.6 MB/s
+another dataset, copied to /tmp, 6 GB: 41 s
+  6291456000 bytes (6.3 GB, 5.9 GiB) copied, 27.6791 s, 227 MB/s
+Hugging Face, one connection, 6 GB: 89 s
+  68527275 bytes/s
+Hugging Face, eight connections, 6 GB: 36 s
+  6000000000 bytes
