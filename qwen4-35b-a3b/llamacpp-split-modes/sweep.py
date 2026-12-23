@@ -17,6 +17,7 @@ from bench_client import decode, fetch_long_text, parallel, prefill, request
 from llamacpp import COMMON, DFLASH2, MTP, TABLES, GpuWatch, Server, fetch, log, table_to_memory
 
 LARGE_BATCH = ["-b", "2048", "-ub", "2048"]
+SURE = ["--spec-draft-p-min", "0.6"]  # stop drafting at the first token the drafter is less sure of
 
 
 def setting(split, *arguments, users=1, build="ours", **environment):
@@ -39,7 +40,16 @@ SETTINGS = {
     "tensor-8-users": setting("tensor", users=8),
     "layer-mtp1": setting("layer", *MTP, "1"),
     "layer-mtp3": setting("layer", *MTP, "3"),
+    # Second round: combine what helped, and draft only while the drafter is sure.
+    "layer-gpu-sampling": setting("layer", "-bs"),
+    "tensor-gpu-sampling": setting("tensor", "-bs"),
+    "layer-ub2048-mtp2": setting("layer", *LARGE_BATCH, *MTP, "2"),
+    "tensor-ub2048-mtp2": setting("tensor", *LARGE_BATCH, *MTP, "2"),
+    "layer-ub2048-mtp4-sure": setting("layer", *LARGE_BATCH, *MTP, "4", *SURE),
+    "tensor-ub2048-mtp4-sure": setting("tensor", *LARGE_BATCH, *MTP, "4", *SURE),
+    "layer-dflash7-sure": setting("layer", *DFLASH2, "7", *SURE),
 }
+ROUND_1 = list(SETTINGS)[:14]
 
 
 def measure(base, name, users, long_text, size):
@@ -93,7 +103,7 @@ def run(name, args, long_text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("only", nargs="*", help="settings to run, default all")
+    parser.add_argument("only", nargs="*", help="settings to run, default the first round")
     parser.add_argument("--quant", default="Q4_K_S")
     parser.add_argument("--table", choices=TABLES, default="IQ4_NL")
     parser.add_argument("--build", choices=("ours", "official"), help="use this llama.cpp build for every setting")
@@ -106,7 +116,7 @@ def main():
     fetch(args.quant, args.table)
     long_text = fetch_long_text()
     results = {"quant": args.quant, "table": args.table, "common": COMMON, "settings": {}}
-    for name in args.only or SETTINGS:
+    for name in args.only or ROUND_1:
         if time.monotonic() - begin > args.minutes * 60:
             log(f"out of time, skipped {name} and later settings")
             break

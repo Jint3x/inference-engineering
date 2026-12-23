@@ -1,4 +1,5 @@
 # <minutes allowed> <script> [arguments]
 100 llamacpp-split-modes/sweep.py --minutes 80
 45 llamacpp-one-copy-per-gpu/one_copy.py
+40 llamacpp-split-modes/sweep.py layer-gpu-sampling tensor-gpu-sampling layer-ub2048-mtp2 tensor-ub2048-mtp2 layer-ub2048-mtp4-sure tensor-ub2048-mtp4-sure layer-dflash7-sure --minutes 35
 45 llamacpp-split-modes/sweep.py layer tensor layer-mtp2 tensor-mtp2 --quant UD-Q5_K_XL --minutes 35
