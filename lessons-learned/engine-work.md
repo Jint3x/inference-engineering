@@ -22,6 +22,14 @@ planned techniques: 14 to 15% at 2,400 tokens and 25 to 53% at 5,600 in the libr
 
 - **Do:** time each part at 5,000 to 8,000 tokens before choosing what to improve. **Confirmed.**
 
+## A part timed alone looks faster than it is in the engine
+
+A new layout for the small drafter (180 MB) took 4.7 ms instead of 8.5 in a loop of its own. In the whole engine there was no gain,
+because the big model pushes the drafter's weights out of the cache between two drafts.
+
+- **Do:** empty the cache before every timed call, by reading 160 MB of something else, and switch settings inside one program.
+- **Confirmed.** Notes: project storage, `small-cpu-model/own-speedups/NOTES.md`.
+
 ## Different answers are not proof of a bug
 
 Several harmless things change the last digits, and MiniCPM5 then picks other experts:
@@ -42,6 +50,8 @@ Several harmless things change the last digits, and MiniCPM5 then picks other ex
   literature (KL 0.049 against 0.041). Test on text far from the calibration text. **Measured once.**
 - Testing one matrix at a time says little: any tiny change flips a few experts, which alone costs KL 0.002 to 0.005. Swap about 7
   layers together. **Confirmed.**
+- Calibrated rounding (GPTQ) can fit its sample too closely. For matrices with many columns the usual small damping gave an error of
+  0.0024 on the sample and 0.0113 on new text. Damping of 0.4 to 2 gave 0.0080. Check on text it hasn't seen. **Confirmed.**
 - Make reference values in one piece. Ours were made in pieces of 4,096 tokens, which looked like a bug and cost an hour.
 
 - **Any tiny change moves MiniCPM5's KL by about 0.001**, up or down. Equal variants gave 0.0405, 0.0408 and 0.0417 on the same text.
