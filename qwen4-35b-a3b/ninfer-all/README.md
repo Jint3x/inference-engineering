@@ -52,7 +52,7 @@ First pass, one run each, no drafting:
 | layers | on disk, second server started | 882 | 1,155 | 1,440 | 1,438 | 55.6 | 44.4 | 47.3 |
 | layers | in RAM | 902 | 1,102 | 1,362 | 1,438 | 56.7 | 56.7 | 56.7 |
 
-- With `--ngram-residency ram`, starting the server takes about 4 minutes.
+- With `--ngram-residency ram`, starting the server takes about 4 minutes. [fast-start](../fast-start/) avoids that.
 - With the table on disk, later servers were faster than the first. All setups use the same prompts, so
   they probably found their rows in the file cache. Those runs can't be compared with each other.
 - One IQ2_S copy per card, table on disk: 57, 139 and 207 tokens/s in total for 1, 4 and 8 requests.

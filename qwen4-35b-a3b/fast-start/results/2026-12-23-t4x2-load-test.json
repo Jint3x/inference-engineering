@@ -1,0 +1,226 @@
+{
+ "runs": {
+  "none": {
+   "args": "--devices 0,1 --tensor-parallel --kv-dtype int8 --max-concurrency 2 --host-cache-mib 4096 --log-level debug --max-context 200704 --spec none",
+   "copies": "/kaggle/input",
+   "startup_s": 66.1,
+   "gpu_mib_start": [14415, 13787],
+   "prefill": {
+    "512": {
+     "prompt_tokens": 626,
+     "prefill_tok_s": 1042.73,
+     "ttft_s": 0.6,
+     "runs": [
+      {
+       "prompt_tokens": 626,
+       "generated": 8,
+       "ttft_s": 0.600345510000011,
+       "prefill_tok_s": 1042.732875606896,
+       "decode_tok_s": 67.65101274095535,
+       "text_start": "**War**\n\nThis is the opening"
+      }
+     ]
+    },
+    "4096": {
+     "prompt_tokens": 4408,
+     "prefill_tok_s": 1347.92,
+     "ttft_s": 3.27,
+     "runs": [
+      {
+       "prompt_tokens": 4408,
+       "generated": 5,
+       "ttft_s": 3.2702314370000067,
+       "prefill_tok_s": 1347.9168324685122,
+       "decode_tok_s": 81.30815553126281,
+       "text_start": "**Reception**"
+      }
+     ]
+    }
+   },
+   "decode": {
+    "code": {
+     "decode_tok_s": 71.78,
+     "generated": 512,
+     "draft_acceptance": null,
+     "runs": [
+      {
+       "prompt_tokens": 56,
+       "generated": 512,
+       "ttft_s": 0.14531475700005103,
+       "prefill_tok_s": 385.37035849690295,
+       "decode_tok_s": 71.78441361013701,
+       "text_start": "```python\n\"\"\"LRU Cache with TTL and thread safety.\"\"\"\n\nimport time\nimport threading\nfrom collections import OrderedDict\n"
+      }
+     ]
+    },
+    "prose": {
+     "decode_tok_s": 71.47,
+     "generated": 512,
+     "draft_acceptance": null,
+     "runs": [
+      {
+       "prompt_tokens": 49,
+       "generated": 512,
+       "ttft_s": 0.13618899100004,
+       "prefill_tok_s": 359.79413343319067,
+       "decode_tok_s": 71.47099462889689,
+       "text_start": "# The Letter\n\nThe bottle came in with the tide's last breath, lodged among the kelp and bladderwrack at the base of the "
+      }
+     ]
+    },
+    "chat": {
+     "decode_tok_s": 70.97,
+     "generated": 512,
+     "draft_acceptance": null,
+     "runs": [
+      {
+       "prompt_tokens": 61,
+       "generated": 512,
+       "ttft_s": 0.14447542900006738,
+       "prefill_tok_s": 422.2171231619707,
+       "decode_tok_s": 70.97251414597284,
+       "text_start": "# Two-Day Lisbon Plan with Kids\n\n## Saturday \u2014 Bel\u00e9m & Waterfront\n\n**Morning (9:30\u201313:00)**\nStart at **Past\u00e9is de Bel\u00e9m*"
+      }
+     ]
+    }
+   },
+   "parallel": {
+    "2": {
+     "total_tok_s": 112.62,
+     "per_request_tok_s": 58.27,
+     "ttft_s": 0.23,
+     "runs": [
+      {
+       "prompt_tokens": 60,
+       "generated": 384,
+       "ttft_s": 0.3109395740000309,
+       "prefill_tok_s": 192.9635370247019,
+       "decode_tok_s": 58.84593723247466,
+       "text_start": "```python\n\"\"\"LRU Cache with TTL, thread safety, and unit tests.\"\"\"\n\nimport time\nimport threading\nfrom collections import"
+      },
+      {
+       "prompt_tokens": 53,
+       "generated": 384,
+       "ttft_s": 0.14248669200003405,
+       "prefill_tok_s": 371.9645621360017,
+       "decode_tok_s": 57.68637048280175,
+       "text_start": "# The Letter in the Bottle\n\nThe glass had come to rest among the tangle of kelp and driftwood at the base of the cliff, "
+      }
+     ]
+    }
+   },
+   "gpu_mib_end": [14417, 13789]
+  },
+  "dflash2": {
+   "args": "--devices 0,1 --tensor-parallel --kv-dtype int8 --max-concurrency 2 --host-cache-mib 4096 --log-level debug --max-context 180224 --spec dflash2 --draft-tokens 6 --draft-min-p 0.6",
+   "copies": "/nowhere",
+   "startup_s": 67.9,
+   "gpu_mib_start": [14465, 13735],
+   "prefill": {
+    "512": {
+     "prompt_tokens": 626,
+     "prefill_tok_s": 1049.3,
+     "ttft_s": 0.6,
+     "runs": [
+      {
+       "prompt_tokens": 626,
+       "generated": 8,
+       "ttft_s": 0.5965869010000233,
+       "prefill_tok_s": 1049.3022876477396,
+       "decode_tok_s": 64.81373278556607,
+       "text_start": "**War.**\n\nThis is the opening"
+      }
+     ]
+    },
+    "4096": {
+     "prompt_tokens": 4408,
+     "prefill_tok_s": 1307.47,
+     "ttft_s": 3.37,
+     "runs": [
+      {
+       "prompt_tokens": 4408,
+       "generated": 5,
+       "ttft_s": 3.3713966779999964,
+       "prefill_tok_s": 1307.469995674002,
+       "decode_tok_s": 117.89823407604148,
+       "text_start": "**Reception**"
+      }
+     ]
+    }
+   },
+   "decode": {
+    "code": {
+     "decode_tok_s": 151.24,
+     "generated": 512,
+     "draft_acceptance": 0.621,
+     "runs": [
+      {
+       "prompt_tokens": 56,
+       "generated": 512,
+       "ttft_s": 0.15194956200002707,
+       "prefill_tok_s": 368.54334598207015,
+       "decode_tok_s": 151.24455117345337,
+       "text_start": "```python\n\"\"\"LRU Cache with TTL and thread safety.\"\"\"\n\nimport time\nimport threading\nfrom collections import OrderedDict\n"
+      }
+     ]
+    },
+    "prose": {
+     "decode_tok_s": 73.99,
+     "generated": 512,
+     "draft_acceptance": 0.123,
+     "runs": [
+      {
+       "prompt_tokens": 49,
+       "generated": 512,
+       "ttft_s": 0.14393875399991884,
+       "prefill_tok_s": 340.42256611466587,
+       "decode_tok_s": 73.98670888224922,
+       "text_start": "# The Letter\n\nThe bottle arrived on a Tuesday morning, wedged between two kelp-wrapped rocks below the eastern cliff fac"
+      }
+     ]
+    },
+    "chat": {
+     "decode_tok_s": 74.57,
+     "generated": 512,
+     "draft_acceptance": 0.136,
+     "runs": [
+      {
+       "prompt_tokens": 61,
+       "generated": 512,
+       "ttft_s": 0.15328466400001162,
+       "prefill_tok_s": 397.9524005088688,
+       "decode_tok_s": 74.56716391626766,
+       "text_start": "# Two-Day Lisbon Plan with Kids\n\n## Saturday \u2014 Bel\u00e9m & Waterfront\n\n**Morning (9:30\u201313:00)**\nTake Tram 15 or Uber (~20 mi"
+      }
+     ]
+    }
+   },
+   "parallel": {
+    "2": {
+     "total_tok_s": 112.16,
+     "per_request_tok_s": 73.45,
+     "ttft_s": 0.25,
+     "runs": [
+      {
+       "prompt_tokens": 60,
+       "generated": 384,
+       "ttft_s": 0.35436699499996394,
+       "prefill_tok_s": 169.3159940022239,
+       "decode_tok_s": 89.71184227396175,
+       "text_start": "```python\n\"\"\"LRU Cache with TTL, thread safety, and unit tests.\"\"\"\n\nimport time\nimport threading\nfrom collections import"
+      },
+      {
+       "prompt_tokens": 53,
+       "generated": 384,
+       "ttft_s": 0.14951546700001472,
+       "prefill_tok_s": 354.4783764745542,
+       "decode_tok_s": 57.18376654168264,
+       "text_start": "# The Letter in the Bottle\n\nThe morning fog had not yet lifted when Aldric found it\u2014a green glass bottle, stoppered with"
+      }
+     ]
+    }
+   },
+   "gpu_mib_end": [14467, 13737]
+  }
+ }
+}

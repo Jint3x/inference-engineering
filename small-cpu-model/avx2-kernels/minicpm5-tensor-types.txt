@@ -1,0 +1,5 @@
+attn_q\.weight=q6_K
+attn_k\.weight=q6_K
+attn_v\.weight=q6_K
+ffn_(down|gate|up)_shexp\.weight=q6_K
+ffn_(down|gate|up)_exps\.weight=q4_0

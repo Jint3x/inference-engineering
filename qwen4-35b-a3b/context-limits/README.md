@@ -28,8 +28,9 @@ these estimates:
 - Every request gets a window of the same size, reserved when the server starts. NInfer-all can share one
   pool between requests (`--kv-page-budget`) only on a single GPU, according to its documentation.
 
-The window sizes are calculated, not tested. Two windows of 200,000 tokens should fit without drafting.
-With DFlash2 they are just at the limit; `--prefill-chunk 1024` should free the missing memory.
+**Checked in [fast-start](../fast-start/) without filling them:** the server starts with two windows of 200,704 tokens
+without drafting (507 MiB free on the fuller card) and two of 180,224 with DFlash2 (463 MiB free). It picked
+`--prefill-chunk 1024` by itself. The other sizes are only calculated.
 
 ## Expected speed with two agents
 
@@ -47,8 +48,9 @@ the 8 tokens written after each prompt). Carrying that on gives:
 | 100,000 tokens | 45 | 45 to 80 |
 | 200,000 tokens | 40 | 40 to 70 |
 
-- DFlash2 was only measured with one request, so its column is the roughest guess.
+- Measured later with two short requests: 58 tokens/s each without drafting, and 73 with DFlash2 (one code and one prose
+  prompt, one run). The rows with more context are still estimates.
 - Prompts are read at about 1,400 tokens/s in total, measured up to 35,172 tokens.
-- The server needs about 11 minutes: 7 to download the files and 4 to load them.
+- The server is ready about 75 seconds after the notebook starts, with [fast_start.py](../fast-start/).
 - An agent that reads 150,000 tokens and writes 50,000 needs about 20 minutes, plus the time its tools take.
   This assumes that a new turn reads only the new text (prefix reuse), which these tests had switched off.
