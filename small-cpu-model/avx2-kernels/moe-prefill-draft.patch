@@ -1,0 +1,52 @@
+--- a/ggml/src/ggml-cpu/repack.cpp
++++ b/ggml/src/ggml-cpu/repack.cpp
+@@ -13,6 +13,7 @@
+ 
+ #include <cmath>
+ #include <cstring>
++#include <vector>
+ #include <cassert>
+ #include <cstdio>  // for GGML_ASSERT
+ 
+@@ -4896,7 +4897,40 @@
+                 return;
+             }
+ 
+-            for (int ir1 = 0; ir1 < nr1; ir1++) {
++            int ir1 = 0;
++
++#if defined(__AVX2__)
++            // Rows that share an expert go through gemm four at a time
++            if constexpr (std::is_same_v<BLOC_TYPE, block_q4_0> && PARAM_TYPE == GGML_TYPE_Q8_0 && INTER_SIZE == 8 && NB_COLS == 8) {
++                const int64_t n_rows = src0_cur_end - src0_cur_start;
++                static thread_local std::vector<block_q8_0x4> lhs;
++                static thread_local std::vector<float>        out;
++                lhs.resize(ne00 / QK8_0);
++                out.resize(4 * n_rows);
++
++                for (; ir1 + 4 <= nr1; ir1 += 4) {
++                    float * dst_rows[4];
++                    for (int m = 0; m < 4; m++) {
++                        const struct mmid_row_mapping row = MMID_MATRIX_ROW(cur_a, ir1 + m);
++                        const auto * src = (const block_q8_0 *) ((const char *) wdata + (row.i1 % ne11) * nbw1 + row.i2 * nbw2);
++                        for (int64_t l = 0; l < ne00 / QK8_0; l++) {
++                            lhs[l].d[m] = src[l].d;
++                            for (int k = 0; k < QK8_0 / 8; k++) {
++                                memcpy(lhs[l].qs + 8 * (4 * k + m), src[l].qs + 8 * k, 8);
++                            }
++                        }
++                        dst_rows[m] = (float *) ((char *) dst->data + row.i1 * nb1 + row.i2 * nb2) + src0_cur_start;
++                    }
++                    gemm<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(
++                        ne00, out.data(), n_rows, src0_cur + src0_cur_start * nb01, (const char *) lhs.data(), 4, n_rows);
++                    for (int m = 0; m < 4; m++) {
++                        memcpy(dst_rows[m], out.data() + m * n_rows, n_rows * sizeof(float));
++                    }
++                }
++            }
++#endif
++
++            for (; ir1 < nr1; ir1++) {
+                 struct mmid_row_mapping row_mapping = MMID_MATRIX_ROW(cur_a, ir1);
+ 
+                 const int id = row_mapping.i1;  // selected expert index

@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <random>
 #include "ggml-cpu.h"
+#include "quants.h"
 int main() {
     ggml_cpu_init();  // fills the table that half floats are read from
     std::mt19937 rng(1);
@@ -34,6 +35,37 @@ int main() {
         cases++;
         if (!same) { bad++; printf("n=%d nc=%d nr=%d extreme=%d max error %.3g of %.3g\n", n, nc, nr, extreme, err, mag); }
     }
-    printf("%d of %d cases identical\n", cases - bad, cases);
-    return bad != 0;
+    printf("Q4_0: %d of %d cases identical\n", cases - bad, cases);
+
+    // The Q6_K kernels add in a different order than the plain C ones, so allow float rounding.
+    int bad_q6 = 0, cases_q6 = 0;
+    for (int n : {256, 2048, 7680}) for (int nc : {8, 64}) for (int nr : {1, 4, 8}) for (int extreme : {0, 1}) {
+        const int nb = n / 256;
+        std::vector<block_q6_Kx8> w(nb * nc / 8);
+        for (auto & b : w) {
+            for (auto & d : b.d) d = GGML_CPU_FP32_TO_FP16((rng() % 1000) / 90000.f);
+            for (auto & v : b.scales) v = extreme ? (rng() % 2 ? 127 : -128) : (int8_t) rng();
+            for (auto & q : b.ql) q = extreme ? (rng() % 2 ? 0xff : 0) : rng();
+            for (auto & q : b.qh) q = extreme ? (rng() % 2 ? 0xff : 0) : rng();
+        }
+        std::vector<float> x(nr * nc), y(nr * nc), input(n * nr);
+        for (auto & v : input) v = extreme ? (rng() % 2 ? 1.f : -1.f) : ((int) (rng() % 2001) - 1000) / 500.f;
+        if (nr == 1) {
+            std::vector<block_q8_K> a(nb);
+            quantize_row_q8_K(input.data(), a.data(), n);
+            ggml_gemv_q6_K_8x8_q8_K_generic(n, x.data(), nc, w.data(), a.data(), nr, nc);
+            ggml_gemv_q6_K_8x8_q8_K(n, y.data(), nc, w.data(), a.data(), nr, nc);
+        } else {
+            std::vector<block_q8_Kx4> a(nb * nr / 4);
+            for (int i = 0; i < nr / 4; i++) ggml_quantize_mat_q8_K_4x8(input.data() + 4 * i * n, a.data() + i * nb, n);
+            ggml_gemm_q6_K_8x8_q8_K_generic(n, x.data(), nc, w.data(), a.data(), nr, nc);
+            ggml_gemm_q6_K_8x8_q8_K(n, y.data(), nc, w.data(), a.data(), nr, nc);
+        }
+        double err = 0, mag = 0;
+        for (size_t i = 0; i < x.size(); i++) { err = std::max(err, (double) std::fabs(x[i] - y[i])); mag = std::max(mag, (double) std::fabs(x[i])); }
+        cases_q6++;
+        if (!(mag > 0 && err <= 2e-6 * mag)) { bad_q6++; printf("Q6_K n=%d nc=%d nr=%d extreme=%d max error %.3g of %.3g\n", n, nc, nr, extreme, err, mag); }
+    }
+    printf("Q6_K: %d of %d cases equal to float rounding\n", cases_q6 - bad_q6, cases_q6);
+    return bad + bad_q6 != 0;
 }

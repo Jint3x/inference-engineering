@@ -16,9 +16,16 @@ and AVX2, without AVX-512 or VNNI. The EPYC one has 31 GB of memory.
 | LFM3-1.7B | 2026-10-23 | 230 | fastest; its card advises against complex coding |
 | Spark-X2.6-4B | 2026-10-19 | not listed | reference |
 
-**Best so far on Kaggle:** LFM3-1.7B QAD-Q4_0 with stock llama.cpp, 23 tokens per second.
+**Best so far on Kaggle**, tokens per second:
+
+| Model | EPYC machine, stock llama.cpp | Broadwell machine, stock | Broadwell, patched |
+|---|---|---|---|
+| LFM3-1.7B | 23.1 | 15.0 | 19.4 |
+| MiniCPM5-15B-A2.5B | 15.3 (Q4_K_M) | 9.1 (Q4_0) | 11.2 (Q4_0) |
+
+A second patch is faster still in a cloud container, but has not run on Kaggle yet.
 
 ## Experiments
 
 - `llama-cpp-baselines/`: stock llama.cpp on the models above, with and without drafters
-- `avx2-q4-kernel/`: faster Q4_0 kernels for CPUs that have AVX2 but not VNNI
+- `avx2-kernels/`: faster Q4_0 and Q6_K kernels for CPUs that have AVX2 but not VNNI
