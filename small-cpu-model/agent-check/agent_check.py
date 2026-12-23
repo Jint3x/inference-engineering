@@ -9,8 +9,10 @@ import argparse
 import json
 import time
 import urllib.request
+from functools import partial
 from pathlib import Path
 
+import minicpm_tools
 from tasks import TASKS
 
 MAX_TURNS = 14
@@ -18,13 +20,20 @@ MAX_TOKENS_PER_TASK = 9000
 MAX_SECONDS_PER_TASK = 1500
 
 
+def post(address, body):
+    request = urllib.request.Request(address, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=MAX_SECONDS_PER_TASK) as reply:
+            return json.load(reply)
+    except TimeoutError:
+        return None  # one turn alone used up the time for the task
+
+
 def complete(url, body):
-    request = urllib.request.Request(f"{url}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=MAX_SECONDS_PER_TASK) as reply:
-        return json.load(reply)
+    return post(f"{url}/v1/chat/completions", body)
 
 
-def attempt(url, task, settings):
+def attempt(url, task, settings, complete=complete):
     """Let the model work on one task until it answers without calling a tool, or hits a limit."""
     world = task.build()
     messages = [{"role": "user", "content": task.prompt}]
@@ -35,6 +44,9 @@ def attempt(url, task, settings):
         if task.tools:
             body["tools"] = task.tools
         reply = complete(url, body)
+        if reply is None:
+            ending = "too slow"
+            break
         choice, timings = reply["choices"][0], reply["timings"]
         used["prompt_tokens"] += timings["prompt_n"]
         used["prompt_seconds"] += timings["prompt_ms"] / 1000
@@ -100,10 +112,12 @@ def main():
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--first-repeat", type=int, default=1, help="number of the first repeat, also used as the seed")
     parser.add_argument("--deadline-minutes", type=float, default=300)
+    parser.add_argument("--minicpm-tools", action="store_true", help="read MiniCPM5's tool calls ourselves, see minicpm_tools.py")
     parser.add_argument("--only", help="comma-separated task names")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     chosen = [task for task in TASKS if not args.only or task.name in args.only.split(",")]
+    ask = partial(minicpm_tools.complete, post) if args.minicpm_tools else complete
     wait_until_ready(args.url)
     stop, rows = time.monotonic() + args.deadline_minutes * 60, []
     with open(args.out / f"{args.label}.jsonl", "w") as results, open(args.out / f"{args.label}-transcripts.jsonl", "w") as transcripts:
@@ -115,7 +129,7 @@ def main():
                     return
                 head = {"model": args.label, "task": task.name, "kind": task.kind, "repeat": repeat}
                 try:
-                    row, messages = attempt(args.url, task, {"seed": repeat, **args.settings})
+                    row, messages = attempt(args.url, task, {"seed": repeat, **args.settings}, ask)
                 except OSError as error:
                     row, messages = {"solved": False, "ending": f"server error: {error}", "turns": 0, "tool_calls": 0, "seconds": 0, "prompt_tokens": 0,
                                      "prompt_seconds": 0, "new_tokens": 0, "new_seconds": 0}, []
