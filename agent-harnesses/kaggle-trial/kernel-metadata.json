@@ -1,0 +1,11 @@
+{
+  "id": "jint3x/agent-harness-trial",
+  "title": "agent-harness-trial",
+  "code_file": "trial.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["jint3x/cpu-p1-llama-build"]
+}

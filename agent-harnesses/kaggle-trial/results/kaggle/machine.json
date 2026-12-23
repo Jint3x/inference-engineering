@@ -1,0 +1,56 @@
+{
+ "user": [
+  0,
+  "0\nPRETTY_NAME=\"Ubuntu 24.04.5 LTS\"\nNAME=\"Ubuntu\"\n6.18.67+"
+ ],
+ "machine": [
+  0,
+  "4\nMem:              31           0          26           0           4          30\nFilesystem      Size  Used Avail Use% Mounted on\noverlay         8.0T  5.6T  2.5T  70% /\n/dev/loop2       20G  144K   20G   1% /kaggle/working"
+ ],
+ "tools": [
+  1,
+  "/usr/bin/git\n/tools/node/bin/node\n/tools/node/bin/npm\n/usr/bin/python3\n/usr/bin/gcc\n/usr/bin/tmux\n/usr/bin/rg\n/usr/bin/unshare\n/usr/bin/setpriv"
+ ],
+ "capabilities": [
+  0,
+  "CapEff:\t00000000a80425fb\nNoNewPrivs:\t0\nSeccomp:\t2"
+ ],
+ "unshare network and mounts": [
+  1,
+  "unshare: unshare failed: Operation not permitted"
+ ],
+ "user namespace": [
+  1,
+  "unshare: unshare failed: Operation not permitted"
+ ],
+ "chroot": [
+  0,
+  "allowed"
+ ],
+ "other user": [
+  0,
+  "12345"
+ ],
+ "install a package": [
+  1,
+  "/usr/bin/bwrap\nbwrap: Creating new namespace failed: Operation not permitted"
+ ],
+ "internet": [
+  0,
+  "https://registry.npmjs.org/opencode-ai 200\nhttps://github.com 200\nhttps://huggingface.co 200\nhttps://pypi.org/simple/pip/ 200"
+ ],
+ "variable names": [
+  "KAGGLE_API_V1_TOKEN",
+  "KAGGLE_CONTAINER_NAME",
+  "KAGGLE_DATA_PROXY_PROJECT",
+  "KAGGLE_DATA_PROXY_TOKEN",
+  "KAGGLE_DATA_PROXY_URL",
+  "KAGGLE_DOCKER_IMAGE",
+  "KAGGLE_GCP_ZONE",
+  "KAGGLE_GRPC_DATA_PROXY_URL",
+  "KAGGLE_KERNEL_INTEGRATIONS",
+  "KAGGLE_KERNEL_RUN_TYPE",
+  "KAGGLE_URL_BASE",
+  "KAGGLE_USER_SECRETS_TOKEN"
+ ]
+}

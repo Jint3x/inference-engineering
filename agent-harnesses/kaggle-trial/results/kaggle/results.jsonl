@@ -1,0 +1,2 @@
+{"model": "lfm3", "harness": "claude", "task": "fix-bug", "solved": true, "seconds": 167, "timed_out": false, "exit_code": 0, "prompt_tokens": 5009.0, "prompt_seconds": 81.4, "new_tokens": 1156.0, "new_seconds": 84.9, "tool_calls": 5}
+{"model": "lfm3", "harness": "opencode", "task": "fix-bug", "solved": true, "seconds": 312, "timed_out": false, "exit_code": 0, "prompt_tokens": 7598.0, "prompt_seconds": 193.7, "new_tokens": 914.0, "new_seconds": 103.4, "tool_calls": 5}
