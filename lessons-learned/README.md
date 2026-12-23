@@ -12,7 +12,7 @@ links to where the details are.
 | [cpu-small-models.md](cpu-small-models.md) | before running a small model on a CPU |
 | [coding-agents.md](coding-agents.md) | before running OpenCode or Claude Code against our own model |
 
-Last updated: 2026-12-23, 18:00 UTC.
+Last updated: 2026-12-23, 17:46 UTC.
 
 ## The ten that cost the most, or would have
 
@@ -37,7 +37,8 @@ Last updated: 2026-12-23, 18:00 UTC.
 9. **Take variants in turns, with a baseline in every session.** Our containers change speed by up to 1.7 times within
    minutes, and Kaggle hands out different CPUs.
    [Details](measuring.md#our-containers-change-speed-within-minutes-take-variants-in-turns)
-10. **Leave memory for the agents' first start.** Two OpenCode agents next to Qwen4 filled the memory and were killed.
+10. **Install OpenCode's packages before starting agents.** Two agents did it themselves next to Qwen4, filled the memory
+    and were killed.
     [Details](coding-agents.md#opencodes-first-start-takes-75-seconds-and-15-gb)
 
 ## How sure a lesson is
