@@ -1,0 +1,79 @@
+"""Compare NInfer-all setups on two T4 cards: layer split, tensor parallelism, drafting, two copies.
+
+    python run.py [setup ...] [--repeats N]      no setup names = all of them
+"""
+
+import argparse
+import threading
+
+from bench_client import decode, fetch_long_text, parallel, prefill
+from server_runs import MODELS, fetch, measure, say, shell
+
+ENGINE = "/tmp/eng"  # The bundle has this path built in.
+LIBRARIES = f"{ENGINE}/deb13/usr/lib/x86_64-linux-gnu"
+FILES = {
+    "table": ("WaveCut/Qwen4-35B-A3B-ngram-table-NInfer-all", "Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer"),
+    "q4": ("WaveCut/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-NInfer-all", "Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer"),
+    "iq2": ("WaveCut/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-NInfer-all", "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-ninfer-v3.ninfer"),
+}
+SPLIT = ["--devices", "0,1"]
+TENSOR = [*SPLIT, "--tensor-parallel"]
+COPIES = ["--copies", "0;1"]
+NONE = ["--spec", "none"]
+MTP = ["--spec", "mtp", "--draft-tokens", "3", "--draft-min-p", "0.5"]
+DFLASH = ["--spec", "dflash2", "--draft-tokens", "6", "--draft-min-p", "0.6"]
+LONG = ["--max-context", "40960"]
+MANY = ["--max-context", "8192", "--max-concurrency", "8"]
+
+parser = argparse.ArgumentParser()
+parser.add_argument("setups", nargs="*")
+parser.add_argument("--repeats", type=int, default=1)
+options = parser.parse_args()
+long_text = fetch_long_text()
+
+
+def full(base):
+    return {"prefill": prefill(base, long_text, [512, 4096, 16384, 32768], options.repeats),
+            "decode": decode(base, 512, options.repeats)}
+
+
+def drafting(base):
+    return {"prefill": prefill(base, long_text, [4096], options.repeats),
+            "decode": decode(base, 512, options.repeats)}
+
+
+def many(base):
+    return {"parallel": parallel(base, [1, 4, 8], 384)}
+
+
+# The most important comparisons come first, in case the session ends early.
+SETUPS = {
+    "tensor-none": ("q4", TENSOR + LONG + NONE, full),
+    "layers-none": ("q4", SPLIT + LONG + NONE, full),
+    "tensor-mtp3": ("q4", TENSOR + LONG + MTP, drafting),
+    "layers-mtp3": ("q4", SPLIT + LONG + MTP, drafting),
+    "tensor-dflash6": ("q4", TENSOR + LONG + DFLASH, drafting),
+    "layers-dflash6": ("q4", SPLIT + LONG + DFLASH, drafting),
+    "tensor-parallel": ("q4", TENSOR + MANY + NONE, many),
+    "layers-parallel": ("q4", SPLIT + MANY + NONE, many),
+    "copies-iq2-mtp3": ("iq2", COPIES + ["--max-context", "8192"] + MTP, drafting),
+    "copies-iq2-parallel": ("iq2", COPIES + ["--max-context", "8192", "--max-concurrency", "4"] + NONE, many),
+}
+
+names = options.setups or list(SETUPS)
+shell("which zstd || (apt-get update -qq; apt-get install -y -qq zstd) 2>&1 | tail -1")
+shell(f"test -d {ENGINE}/ninfer || zstd -dc $(find /kaggle/input -name eng.tar.zst) | tar x -C /tmp; ls {ENGINE}/ninfer")
+needed = ["table", *dict.fromkeys(SETUPS[name][0] for name in names)]
+downloads = {key: threading.Thread(target=fetch, args=FILES[key]) for key in needed}
+for key in needed:
+    downloads[key].start()
+downloads["table"].join()
+for name in names:
+    model, arguments, work = SETUPS[name]
+    downloads[model].join()
+    command = [f"{ENGINE}/ninfer/ninfer-serve", f"{MODELS}/{FILES[model][1]}",
+               "--ngram-table", f"{MODELS}/{FILES['table'][1]}", "--kv-dtype", "int8", "--no-prefix-reuse",
+               "--port", "8080", "--model-id", "m", "--log-level", "debug", *arguments]
+    measure(name, command, work, env={"LD_LIBRARY_PATH": LIBRARIES})
+shell("grep -hiE 'exchange|transport|route|split|stage|peer|expert' log-tensor-none.txt | cut -c1-300 | head -60")
+say("finished")

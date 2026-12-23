@@ -1,0 +1,2 @@
+# <minutes allowed> <script> [arguments]
+90 ninfer-all/run.py
