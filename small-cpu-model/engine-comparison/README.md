@@ -21,3 +21,4 @@ kaggle kernels push -p .
 
 - Kaggle: version 1 started on 2026-12-23. Results are added when it finishes.
 - [First check outside Kaggle](results/container-smoke-test.md)
+- [Drafting with ik_llama.cpp, outside Kaggle](results/container-drafting.md): no clear gain
