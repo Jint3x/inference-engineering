@@ -28,6 +28,8 @@ COMMON = ["-ngl", "99", "-fa", "on", "--load-mode", "mmap", "--lazy-mode", "on",
           "--ple", str(TABLE), "--fit", "off", "--ctx-checkpoints", "0", "--cache-ram", "0"]
 MTP = ["--spec-type", "draft-mtp", "--spec-draft-n-max"]
 DFLASH2 = ["--spec-type", "draft-dflash2", "-md", str(DFLASH), "--spec-draft-ngl", "99", "--spec-draft-n-max"]
+SURE = ["--spec-draft-p-min", "0.6"]  # stop drafting at the first token the drafter is less sure of
+LARGE_BATCH = ["-b", "2048", "-ub", "2048"]
 
 
 def log(message):
@@ -116,6 +118,15 @@ def gpu_memory():
     """MiB used on each GPU, or nothing on a machine without one."""
     return [int(line) for line in shell("nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits").splitlines()
             if line.isdigit()]
+
+
+def summary(result):
+    """One line with the speeds in what bench_client measured."""
+    parts = [f"prefill {size}: {row['prefill_tok_s']}" for size, row in result.get("prefill", {}).items()]
+    parts += [f"decode {kind}: {row['decode_tok_s']} (accepted {row['draft_acceptance']})"
+              for kind, row in result.get("decode", {}).items()]
+    parts += [f"parallel {count}: {row['total_tok_s']}" for count, row in result.get("parallel", {}).items()]
+    return " | ".join(parts)
 
 
 class Server:

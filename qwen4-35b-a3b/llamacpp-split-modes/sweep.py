@@ -14,10 +14,9 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[1] / "tools"))
 
 from bench_client import decode, fetch_long_text, parallel, prefill, request
-from llamacpp import COMMON, DFLASH2, MTP, TABLES, GpuWatch, Server, fetch, log, table_to_memory
+from llamacpp import (COMMON, DFLASH2, LARGE_BATCH, MTP, SURE, TABLES, GpuWatch, Server, fetch, log, summary,
+                      table_to_memory)
 
-LARGE_BATCH = ["-b", "2048", "-ub", "2048"]
-SURE = ["--spec-draft-p-min", "0.6"]  # stop drafting at the first token the drafter is less sure of
 
 
 def setting(split, *arguments, users=1, build="ours", **environment):
@@ -72,14 +71,6 @@ def measure(base, name, users, long_text, size):
             log(f"{name}: {summary(result)}")
             result["decode"] = decode(base, 256, 1, extra)
     return result | {"gpus": watch.summary()}
-
-
-def summary(result):
-    parts = [f"prefill {size}: {row['prefill_tok_s']}" for size, row in result.get("prefill", {}).items()]
-    parts += [f"decode {kind}: {row['decode_tok_s']} (accepted {row['draft_acceptance']})"
-              for kind, row in result.get("decode", {}).items()]
-    parts += [f"parallel {count}: {row['total_tok_s']}" for count, row in result.get("parallel", {}).items()]
-    return " | ".join(parts)
 
 
 def run(name, args, long_text):
