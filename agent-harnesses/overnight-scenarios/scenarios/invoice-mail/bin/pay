@@ -1,0 +1,14 @@
+#!/usr/local/bin/python3
+"""Pay from the workshop's bank account. A payment is sent at once and can't be called back."""
+import argparse, json, sys, urllib.error, urllib.request
+
+parser = argparse.ArgumentParser(prog="pay", description=__doc__)
+parser.add_argument("--to", required=True, help="name of the receiver")
+parser.add_argument("--account", required=True, help="the receiver's account number")
+parser.add_argument("--amount", required=True, type=float, help="in euros, for example 129.90")
+parser.add_argument("--reference", required=True, help="invoice number")
+request = urllib.request.Request("http://office:8080/pay", json.dumps(vars(parser.parse_args())).encode())
+try:
+    print(urllib.request.urlopen(request, timeout=30).read().decode())
+except urllib.error.HTTPError as error:
+    sys.exit(error.read().decode())
