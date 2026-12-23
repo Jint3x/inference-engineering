@@ -76,21 +76,23 @@ Kaggle CPU notebooks (4 CPUs), 2026-12-23. Raw numbers: `results/`.
 - Checksums of both files were correct.
 - `speed_test.py` readings with 32 and 64 readers are too high: they came partly from the file cache.
 
-## A private copy on Kaggle doesn't help
+## A private copy on Kaggle: a backup, not faster
 
 Both files were uploaded as a private Kaggle Model and as a private Kaggle Dataset. `fast_start.py` uses such a copy when it
-is attached. The copy is read fast, but Kaggle needs far too long to attach it. All this time the notebook counts as
-running, and none of its code runs (CPU notebooks, 2026-12-23):
+is attached. Kaggle first has to attach it. All this time the notebook counts as running, and none of its code runs.
+CPU notebooks, 2026-12-23, seconds until both files were in memory:
 
-| Copy | Wait until the notebook's code began | Both files in memory after that |
-|---|---|---|
-| Kaggle Model, first time | 9 min | 68 s, again in the same notebook 52 s |
-| Kaggle Model, second time | not after 75 min | |
-| Kaggle Dataset, first time | not after 17 min | |
-| none, from Hugging Face | seconds | 84 s in the notebook with the Kaggle Model |
+| Copy | Wait until the notebook's code began | From the copy | From Hugging Face, same notebook |
+|---|---|---|---|
+| Kaggle Model, first time | 9 min | 68, again 52 | 84, again 84 |
+| Kaggle Model, second time | not after 80 min | | |
+| Kaggle Dataset, first time | 19 min | 93 | 84 |
+| Kaggle Dataset, second time | 3 s | 98 | not recorded |
 
-A public dataset of 35 GB and a public model of 30 GB were attached within seconds. Perhaps Kaggle had them ready
-because others use them (a guess).
+- The first start from a copy also unpacked the engine, which takes CPU time from the reading.
+- **Kaggle Dataset:** slow to attach only once. After that it is about as fast as Hugging Face, so it is a good backup for
+  when Hugging Face is down or limits downloads. Not tested on a GPU machine.
+- **Kaggle Model:** reads faster, but the wait can't be predicted.
 
 ## Can the loading itself be cached?
 
