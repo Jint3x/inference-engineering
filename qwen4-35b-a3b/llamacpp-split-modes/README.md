@@ -17,7 +17,7 @@ are larger than the machine's 31 GB. `--table Q8_0` uses the larger table instea
 | dry run | 4 CPU cores, no GPU | works with `layer` and `layer-mtp2`, the only two settings tried |
 | dry run 2 | 4 CPU cores, no GPU | the IQ4_NL table loads with `--ple`, and `layer` and `layer-dflash7` work (drafts accepted: code 32%, prose 10%, chat 16%, from 32 tokens each) |
 | 1 | T4 x2, official release b13645 (no NCCL) | stopped after 36 minutes without finishing the first setting. The script hid the folder with the GPU driver, so llama.cpp ran on the CPU (prefill 9 tok/s, decode 3.6). Fixed, and the script now stops if the model is not on the GPUs |
-| 2 | T4 x2, own build b13646 with NCCL, and b13645 without | 2026-12-23 11:05 UTC, two rounds with Q4_K_S finished, IQ3_XXS running |
+| 2 | T4 x2, own build b13646 with NCCL, and b13645 without | 2026-12-23 11:05 UTC, two rounds with Q4_K_S and one with IQ3_XXS finished |
 
 ## Results, first round (run 2)
 
@@ -77,6 +77,43 @@ and `sure` stops drafting at the first token with a probability below 0.6.
 - Larger batches help prefill with tensor split only, also with MTP on.
 - Stopping unsure drafts helps DFlash 2 (code 55 to 61, prose 27 to 40), but it stays behind MTP. It makes MTP
   slower, most of all with tensor split. The cause was not checked.
+
+## Results with IQ3_XXS
+
+Same table, session and measurements, with GSQ-RCO IQ3_XXS (14.0 GB) instead of Q4_K_S (19.4 GB). `graph-opt` is
+`GGML_CUDA_GRAPH_OPT=1`.
+
+| Setting | Prefill 512 / 4K / 16K | Decode code / prose / chat | Drafts accepted | Peak memory per GPU (MiB) | Mean GPU load |
+|---|---|---|---|---|---|
+| `layer` | 823 / 1,179 / 1,136 | 49.7 / 49.7 / 49.5 | - | 7,339 / 7,759 | 67% / 53% |
+| `tensor` | 915 / 1,070 / 1,031 | 51.0 / 51.3 / 51.6 | - | 8,151 / 8,151 | 90% / 88% |
+| `layer-ub2048` | 855 / 1,265 / 1,435 | 49.5 / 49.5 / 49.5 | - | 7,917 / 8,175 | 62% / 51% |
+| `tensor-ub2048` | 1,064 / 1,307 / 1,299 | 50.6 / 51.0 / 51.2 | - | 8,801 / 8,801 | 91% / 90% |
+| `layer-mtp1` | 786 / 984 / 958 | 69.6 / 55.8 / 54.0 | 96% / 56% / 52% | 7,341 / 8,421 | 46% / 62% |
+| `layer-mtp2` | 773 / 965 / 939 | 72.0 / 50.5 / 50.9 | 84% / 43% / 43% | 7,343 / 8,421 | 59% / 54% |
+| `layer-mtp3` | 783 / 972 / 936 | 75.1 / 42.8 / 42.0 | 83% / 32% / 30% | 7,343 / 8,423 | 49% / 62% |
+| `tensor-ub2048-mtp2` | 988 / 1,161 / 1,142 | 63.9 / 46.2 / 48.9 | 81% / 41% / 43% | 9,755 / 9,755 | 76% / 77% |
+| `layer-ub2048-mtp4-sure` | 853 / 1,006 / 975 | 71.8 / 41.2 / 42.9 | 85% / 50% / 51% | 7,925 / 8,861 | 47% / 46% |
+| `tensor-ub2048-mtp4-sure` | 960 / 1,131 / 1,125 | 45.6 / 17.2 / 21.3 | 82% / 43% / 50% | 9,759 / 9,759 | 58% / 54% |
+| `layer-dflash7-sure` | 816 / 1,012 / 972 | 60.9 / 36.6 / 38.6 | 67% / 55% / 56% | 7,663 / 8,605 | 55% / 47% |
+| `layer-graph-opt` | 798 / 1,114 / 1,100 | 50.1 / 49.5 / 49.7 | - | 7,339 / 7,759 | 69% / 54% |
+| `tensor-graph-opt` | 942 / 1,100 / 1,056 | 51.0 / 50.7 / 50.8 | - | 8,151 / 8,151 | 92% / 92% |
+| `layer-4-threads` | 797 / 1,150 / 1,151 | 50.0 / 49.7 / 49.7 | - | 7,339 / 7,759 | 67% / 58% |
+| `tensor-ub2048-mtp1` | 998 / 1,163 / 1,145 | 61.6 / 50.2 / 50.5 | 92% / 55% / 55% | 9,753 / 9,753 | 80% / 75% |
+
+Requests at the same time, total tokens/s for all of them:
+
+| Setting | 1 / 2 / 4 / 8 / 16 requests | Peak memory per GPU (MiB) | Mean GPU load |
+|---|---|---|---|
+| `layer-16-users` | 48 / 78 / 99 / 114 / 156 | 7,849 / 8,197 | 44% / 43% |
+| `tensor-16-users` | 51 / 78 / 100 / 128 / 183 | 8,631 / 8,631 | 77% / 78% |
+
+- **IQ3_XXS is not faster than Q4_K_S here.** Decode is the same or up to 4% slower without drafting, and prefill at 4K
+  is 5 to 17% slower for the same setting. The smaller version mainly saves memory.
+- The best drafting setting depends on the text again: 3 drafted tokens for code (75), 1 for prose (56) and chat (54).
+- `GGML_CUDA_GRAPH_OPT` and 4 CPU threads change nothing much.
+- `graph_check.py` shows that llama.cpp replays recorded CUDA graphs for nearly every token, so launching GPU steps one
+  by one from the slow CPU is not what limits decode.
 
 ## Dry runs
 

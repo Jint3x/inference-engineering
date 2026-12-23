@@ -30,3 +30,30 @@ One request per copy:
 - MTP with 2 drafted tokens helps only on code here.
 - Peak memory: 14,007 MiB per GPU, 14,591 with MTP.
 - GPU 1 was 7 to 16% faster than GPU 0. The cause was not checked.
+
+## Results, second round
+
+Same session and measurements. The last two columns are for both copies busy at once.
+
+| Setting | GPU 0 alone: decode code / prose / chat | GPU 0 | GPU 1 |
+|---|---|---|---|
+| `mtp1` | 56.9 / 45.1 / 43.2 | 56.9 / 46.1 / 45.0 | 63.0 / 50.6 / 49.0 |
+| `mtp3` | 58.7 / 32.9 / 31.6 | 59.1 / 34.1 / 33.7 | 66.5 / 38.1 / 37.3 |
+| `mtp4-sure` | 58.2 / 36.4 / 39.1 | 58.7 / 37.3 / 39.3 | 64.1 / 37.8 / 41.9 |
+
+`ub2048` (prompt batches of 2,048 tokens) raises prefill at 512 / 4K from 722 / 792 to 850 / 1,009 tokens/s on GPU 0
+alone, and to 791 / 924 plus 865 / 1,054 with both busy. Decode stays the same.
+
+Total tokens/s with both copies busy:
+
+| Setting | 2 requests | 8 requests | 16 requests |
+|---|---|---|---|
+| `np4` (first round) | 87 | 161 | - |
+| `np8` | 86 | - | 188 |
+| `np4-mtp1` | 111 | 154 | - |
+
+- With 2 requests, one copy per GPU with MTP is the fastest llama.cpp setup so far: 111 against 78 for a split
+  without drafting. Splits with drafting were not measured with 2 requests.
+- With 8 requests it beats the tensor split of the same version (161 against 128). With 16 they are about equal (188
+  against 183).
+- Drafting helps when a copy handles one request, not when it handles four.

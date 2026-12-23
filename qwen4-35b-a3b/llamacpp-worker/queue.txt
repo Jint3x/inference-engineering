@@ -8,3 +8,6 @@
 15 llamacpp-split-modes/graph_check.py
 25 llamacpp-split-modes/sweep.py layer-graph-opt tensor-graph-opt layer-4-threads tensor-ub2048-mtp1 --quant IQ3_XXS --minutes 20
 45 llamacpp-split-modes/sweep.py layer tensor layer-mtp2 tensor-mtp2 --quant UD-Q5_K_XL --minutes 35
+40 llamacpp-split-modes/sweep.py tensor-ub2048 layer-mtp1 layer-mtp3 tensor-16-users --quant IQ3_XXS --size full --minutes 30
+15 llamacpp-one-copy-per-gpu/one_copy.py np4 np8 np4-mtp1
+45 llamacpp-split-modes/sweep.py tensor-ub2048 layer-mtp1 layer-mtp3 tensor-16-users --size full --minutes 35
