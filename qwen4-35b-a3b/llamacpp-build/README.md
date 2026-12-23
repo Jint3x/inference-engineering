@@ -11,7 +11,7 @@ Run: `python build.py` in a Kaggle notebook with internet access.
 | Run | Result |
 |---|---|
 | 1 | failed after 4 minutes: `nvml.h` missing, fixed by installing `cuda-nvml-dev` |
-| 2 | built in about 45 minutes, 1.06 GB. Not yet run on a GPU |
+| 2 | built in about 45 minutes, 1.06 GB. Works on two T4s, needs the GPU driver (`libcuda.so.1`) even to start |
 
 Findings from the source of this version: `--split-mode tensor` accepts Qwen4 (it isn't on the list of
-unsupported models in `llama-arch.cpp`).
+unsupported models in `llama-arch.cpp`), and it works on two T4s.

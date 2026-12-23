@@ -54,6 +54,8 @@ Total tokens/s with both copies busy:
 
 - With 2 requests, one copy per GPU with MTP is the fastest llama.cpp setup so far: 111 against 78 for a split
   without drafting. Splits with drafting were not measured with 2 requests.
-- With 8 requests it beats the tensor split of the same version (161 against 128). With 16 they are about equal (188
-  against 183).
+- With 8 requests it beats the tensor split of the same version (161 against 128). With 16 they are equal (188
+  against 183 and 188).
 - Drafting helps when a copy handles one request, not when it handles four.
+
+`results/` has the speed of every run, without the answers.

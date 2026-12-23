@@ -17,7 +17,7 @@ are larger than the machine's 31 GB. `--table Q8_0` uses the larger table instea
 | dry run | 4 CPU cores, no GPU | works with `layer` and `layer-mtp2`, the only two settings tried |
 | dry run 2 | 4 CPU cores, no GPU | the IQ4_NL table loads with `--ple`, and `layer` and `layer-dflash7` work (drafts accepted: code 32%, prose 10%, chat 16%, from 32 tokens each) |
 | 1 | T4 x2, official release b13645 (no NCCL) | stopped after 36 minutes without finishing the first setting. The script hid the folder with the GPU driver, so llama.cpp ran on the CPU (prefill 9 tok/s, decode 3.6). Fixed, and the script now stops if the model is not on the GPUs |
-| 2 | T4 x2, own build b13646 with NCCL, and b13645 without | 2026-12-23 11:05 UTC, two rounds with Q4_K_S and one with IQ3_XXS finished |
+| 2 | T4 x2, own build b13646 with NCCL, and b13645 without | 2026-12-23 11:05 UTC, finished after 137 minutes: Q4_K_S, IQ3_XXS and UD-Q5_K_XL |
 
 ## Results, first round (run 2)
 
@@ -128,6 +128,27 @@ Same table, session and measurements, with unsloth's UD-Q5_K_XL (27.8 GB), the l
 
 Without drafting it is as fast as Q4_K_S, which is 30% smaller. It leaves little memory for longer contexts: with 40K
 tokens of context, `tensor-mtp2` already uses 14.8 of the 15.4 thousand MiB.
+
+## Repeats with IQ3_XXS
+
+`--size full`: median of 3 runs each, answers of 512 tokens. Repeats differ by at most 2% for decode and 4% for
+prefill at 4K and more.
+
+| Setting | Prefill 626 / 4,408 / 17,403 / 35,172 tokens | Decode code / prose / chat |
+|---|---|---|
+| `tensor-ub2048` | 1,088 / 1,354 / 1,317 / 1,301 | 51.8 / 52.1 / 52.2 |
+| `layer-mtp1` | 787 / 977 / 938 / 935 | 69.3 / 56.4 / 56.9 |
+| `layer-mtp3` | 788 / 980 / 941 / 935 | 74.2 / 42.4 / 41.7 |
+
+`tensor-16-users`, one run with 512 tokens per answer: 52 / 83 / 105 / 134 / 188 tokens/s in total with 1 / 2 / 4 / 8 /
+16 requests at once.
+
+These tests ended here because Q4_K_S with [NInfer-all](../ninfer-all/) was chosen. The same repeats for Q4_K_S with
+llama.cpp and for one copy per GPU were not run.
+
+## Files
+
+`results/` has the speed of every run, without the answers. `load_s` is the server's start time.
 
 ## Dry runs
 
