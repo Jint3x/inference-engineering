@@ -1,0 +1,11 @@
+# Getting a T4 x2 session on Kaggle (times in UTC, 2026-12-23)
+
+CPU runs start within seconds, but T4 x2 runs stay queued. Each attempt is cancelled after a few
+minutes and submitted again.
+
+| Submitted | Run | What was different | Result |
+| --- | --- | --- | --- |
+| 08:44 | qwen4-p2-ninfer v1 | accelerator `NvidiaTeslaT4`, latest image | never started, cancelled 08:52 |
+| 08:52 | qwen4-p2-ninfer v2 | same | never started, cancelled 08:57 |
+| 09:01 | qwen4-p2-worker v1 | image that ran on 8 December | never started, cancelled 09:08 |
+| 09:08 | qwen4-p2-worker v2 | no accelerator setting, only `enable_gpu` | never started, cancelled 09:15 |

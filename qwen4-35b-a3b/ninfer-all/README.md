@@ -14,6 +14,13 @@ GSQ-RCO Q4_K_S.
 
 No results yet: waiting for a T4 x2 session.
 
+## One copy per card
+
+`convert_gguf.py` converts GSQ-RCO IQ3_XXS for NInfer-all on a CPU notebook. Its
+[model card](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) reports 100.2% of the
+original model's benchmark average, and 14.03 GB on the GPU (14.52 GB with the MTP layer). That
+should just fit one T4, so each card could hold a full copy and nothing would cross between them.
+
 ## Running it
 
 The release needs glibc 2.41 and Kaggle has 2.39. The engine is therefore packed with Debian 13's
