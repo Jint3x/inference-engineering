@@ -1,0 +1,12 @@
+{"kind": "memory_read_bandwidth", "threads": 1, "gb_per_s": 19.3}
+{"kind": "memory_read_bandwidth", "threads": 2, "gb_per_s": 38.0}
+{"kind": "memory_read_bandwidth", "threads": 4, "gb_per_s": 45.8}
+{"kind": "downloaded", "seconds": 154, "files": 7}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 2, "prompt": 512, "generated": 0, "tokens_per_s": 52.51, "samples": [52.35, 52.66]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 2, "prompt": 0, "generated": 64, "tokens_per_s": 19.43, "samples": [19.25, 19.61]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 57.38, "samples": [57.69, 57.36, 57.09]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 23.11, "samples": [23.19, 23.51, 22.64]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 4096, "generated": 0, "tokens_per_s": 53.86, "samples": [53.86]}
+{"kind": "bench", "model": "Nanbeige4.3-3B-Q4_K_M.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 14.51, "samples": [14.53, 14.67, 14.33]}
+{"kind": "bench", "model": "Nanbeige4.3-3B-Q4_K_M.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 6.21, "samples": [6.14, 6.3, 6.19]}
+{"kind": "bench", "model": "Nanbeige4.3-3B-Q4_K_M.gguf", "threads": 4, "prompt": 4096, "generated": 0, "tokens_per_s": 10.57, "samples": [10.57]}
