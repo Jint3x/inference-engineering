@@ -1,0 +1,2 @@
+# Exact public values that the patterns wrongly block, one per line.
+# This file is public. Never put a private value here.

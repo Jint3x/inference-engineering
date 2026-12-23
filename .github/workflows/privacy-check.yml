@@ -1,0 +1,18 @@
+name: Privacy check
+# A safety net for commits made without the local hook. It runs patterns only.
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          # For a pull request, check its own commits, not GitHub's temporary merge commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: python3 .githooks/tests/test_privacy_check.py
+      - run: python3 .githooks/privacy_check.py scan-history

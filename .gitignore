@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+.env
+.env.*
+kaggle.json
+.DS_Store
+# Model weights are downloaded, not stored here
+*.safetensors
+*.gguf
