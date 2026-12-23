@@ -11,3 +11,7 @@ without queueing again.
 
 The Kaggle notebook needs a T4 x2 accelerator, internet access, and the outputs of two CPU
 notebooks as data sources: `../ninfer-all/pack_engine.py` and `../ninfer-all/convert_gguf.py`.
+
+Kaggle returned an empty log for the first session, so the worker now also saves its output as
+`worker.log`. Keep an eye on the disk and memory lines after each experiment: the session above ended
+early with over 100 GB of models in `/tmp`.

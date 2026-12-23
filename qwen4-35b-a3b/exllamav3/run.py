@@ -1,11 +1,15 @@
 """Compare ExLlamaV3 setups on two T4 cards: layer split against tensor parallelism, MTP drafting.
 
-    python run.py [setup ...] [--repeats N] [--quant BRANCH]      no setup names = all of them
+    python run.py [setup ...] [--repeats N] [--quant BRANCH] [--clean]
+
+No setup names = all of them. --clean first deletes the NInfer-all models, because the disk is limited.
 """
 
 import argparse
+import glob
 import json
 import os
+import shutil
 import subprocess
 import threading
 
@@ -34,6 +38,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("setups", nargs="*")
 parser.add_argument("--repeats", type=int, default=1)
 parser.add_argument("--quant", default="4.17bpw_h5_ng8")
+parser.add_argument("--clean", action="store_true")
 options = parser.parse_args()
 model = f"/tmp/models/exl3-{options.quant}"
 
@@ -52,16 +57,30 @@ def install():
 def download():
     from huggingface_hub import snapshot_download
     snapshot_download("turboderp/Qwen4-35B-A3B-exl3", revision=options.quant, local_dir=model)
+    # Rows read from shared memory are much faster than rows read from disk.
+    table = f"{model}/ngram_embedding.safetensors"
+    shared = f"/dev/shm/{options.quant}-ngram_embedding.safetensors"
+    if not os.path.islink(table) and shutil.disk_usage("/dev/shm").free > os.path.getsize(table) + 2**30:
+        shutil.copy(table, shared)
+        os.remove(table)
+        os.symlink(shared, table)
+        say("n-gram table is in shared memory")
     say("model is here")
 
 
-jobs = [threading.Thread(target=install), threading.Thread(target=download)]
-for job in jobs:
-    job.start()
-for job in jobs:
-    job.join()
+if options.clean:
+    for old in glob.glob("/tmp/models/*.ninfer") + glob.glob("/dev/shm/*.ninfer"):
+        os.remove(old)
+installing = threading.Thread(target=install)
+installing.start()
+download()  # In the main thread, so that a failed download ends the script.
+installing.join()
 shell(f"{VENV}/bin/python -c 'import torch, exllamav3; print(torch.__version__, torch.cuda.device_count())'")
 RESULTS["quant"] = options.quant
+# Kaggle's home folder is read-only, and Triton compiles its kernels into a cache there.
+environment = os.environ | {"HOME": "/tmp/home", "TRITON_CACHE_DIR": "/tmp/triton"}
+if not os.path.islink(f"{model}/ngram_embedding.safetensors"):
+    environment["EXL3_NGRAM_CACHE_MB"] = "8000"
 for name in options.setups or SETUPS:
     say(f"=== {name}: {' '.join(SETUPS[name])}")
     entry = RESULTS["runs"][name] = {"args": SETUPS[name]}
@@ -69,7 +88,8 @@ for name in options.setups or SETUPS:
                "--repeats", str(options.repeats), *SETUPS[name]]
     with open(f"log-{name}.txt", "w") as log:
         try:
-            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=900).returncode
+            code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=900,
+                                  env=environment).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
     if os.path.exists(f"{name}.json"):

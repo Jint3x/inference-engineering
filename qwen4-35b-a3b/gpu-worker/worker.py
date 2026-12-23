@@ -28,6 +28,12 @@ SESSION_MINUTES = 6 * 60
 START = time.time()
 
 
+# Kaggle can lose a session's log, so keep a copy next to the results. Experiments write to it too.
+TEE = subprocess.Popen(["tee", "/kaggle/working/worker.log"], stdin=subprocess.PIPE)
+os.dup2(TEE.stdin.fileno(), 1)
+os.dup2(TEE.stdin.fileno(), 2)
+
+
 def say(*parts):
     print(f"[worker {(time.time() - START) / 60:.1f} min]", *parts, flush=True)
 
@@ -72,12 +78,13 @@ def run(number, line):
         pass
     process.wait()
     say("end:", line, "->", code)
+    shell("du -sh /tmp /dev/shm; free -g")
 
 
 for check in [
     "nvidia-smi", "nvidia-smi topo -m; nvidia-smi topo -p2p r",
     "nvidia-smi -q | grep -iE 'gpu link info|power limit|ecc mode|bar1' -A6 | head -90",
-    "nproc; lscpu | grep 'Model name'; free -g; df -h / /tmp /kaggle/working; ulimit -l",
+    "nproc; lscpu | grep 'Model name'; free -g; df -h / /tmp /dev/shm /kaggle/working; ulimit -l",
     "ldd --version | head -1; python -V; nvcc --version | tail -2; gcc --version | head -1; which uv cmake ninja zstd",
     'python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.get_arch_list())"',
 ]:
@@ -103,3 +110,8 @@ while time.time() - START < SESSION_MINUTES * 60:
         break
     time.sleep(20)
 say("done, lines run:", finished)
+sys.stdout.flush()
+for output in (1, 2):
+    os.close(output)
+TEE.stdin.close()
+TEE.wait()
