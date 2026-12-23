@@ -1,0 +1,11 @@
+{
+  "id": "jint3x/cpu-p2-agent-check",
+  "title": "cpu-p2-agent-check",
+  "code_file": "run.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["jint3x/cpu-p1-llama-build"]
+}

@@ -3,10 +3,12 @@ name: Privacy check
 on:
   push:
   pull_request:
+    types: [opened, reopened, synchronize, edited]
 permissions:
   contents: read
 jobs:
   scan:
+    if: github.event.action != 'edited'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -16,3 +18,10 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: python3 .githooks/tests/test_privacy_check.py
       - run: python3 .githooks/privacy_check.py scan-history
+  pull-request-text:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The script reads the text from a file, because the values of variables appear in the public log.
+      - run: python3 .githooks/privacy_check.py scan-event "$GITHUB_EVENT_PATH"

@@ -1,0 +1,32 @@
+{
+ "layer": {
+  "decode_tok_s": 47.657927875099766,
+  "messages": {
+   "CUDA Graph id N reused": 254,
+   "ggml_cuda_graph_update_executable: CUDA graph update failed": 11,
+   "ggml_backend_cuda_graph_compute: CUDA graph warmup complete": 4,
+   "ggml_backend_cuda_graph_compute: CUDA graph warmup reset": 2,
+   "ggml_cuda_graph_check_compability: disabling CUDA graphs due to unsupported node type": 1
+  }
+ },
+ "tensor": {
+  "decode_tok_s": 51.40413998563868,
+  "messages": {
+   "CUDA Graph id N reused": 20574,
+   "ggml_backend_cuda_graph_compute: CUDA graph warmup complete": 322,
+   "ggml_backend_cuda_graph_compute: CUDA graph warmup reset": 160,
+   "ggml_cuda_graph_update_executable: CUDA graph update failed": 80,
+   "ggml_cuda_graph_check_compability: disabling CUDA graphs due to unsupported node type": 2
+  }
+ },
+ "one GPU": {
+  "decode_tok_s": 42.81619393089561,
+  "messages": {
+   "CUDA Graph id N reused": 127,
+   "ggml_cuda_graph_update_executable: CUDA graph update failed": 11,
+   "ggml_backend_cuda_graph_compute: CUDA graph warmup complete": 2,
+   "ggml_cuda_graph_check_compability: disabling CUDA graphs due to unsupported node type": 1,
+   "ggml_backend_cuda_graph_compute: CUDA graph warmup reset": 1
+  }
+ }
+}

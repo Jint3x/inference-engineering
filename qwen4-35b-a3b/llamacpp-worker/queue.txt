@@ -1,0 +1,12 @@
+# <minutes allowed> <script> [arguments]
+100 llamacpp-split-modes/sweep.py --minutes 80
+45 llamacpp-one-copy-per-gpu/one_copy.py
+40 llamacpp-split-modes/sweep.py layer-gpu-sampling tensor-gpu-sampling layer-ub2048-mtp2 tensor-ub2048-mtp2 layer-ub2048-mtp4-sure tensor-ub2048-mtp4-sure layer-dflash7-sure --minutes 35
+1 llamacpp-one-copy-per-gpu/one_copy.py --show /kaggle/working/02-llamacpp-one-copy-per-gpu/one_copy.json
+65 llamacpp-split-modes/sweep.py layer tensor layer-ub2048 tensor-ub2048 layer-mtp1 layer-mtp2 layer-mtp3 tensor-ub2048-mtp2 layer-ub2048-mtp4-sure tensor-ub2048-mtp4-sure layer-dflash7-sure layer-16-users tensor-16-users --quant IQ3_XXS --minutes 55
+45 llamacpp-one-copy-per-gpu/one_copy.py ub2048 mtp1 mtp3 mtp4-sure np8 np4-mtp1
+15 llamacpp-split-modes/graph_check.py
+25 llamacpp-split-modes/sweep.py layer-graph-opt tensor-graph-opt layer-4-threads tensor-ub2048-mtp1 --quant IQ3_XXS --minutes 20
+45 llamacpp-split-modes/sweep.py layer tensor layer-mtp2 tensor-mtp2 --quant UD-Q5_K_XL --minutes 35
+40 llamacpp-split-modes/sweep.py tensor-ub2048 layer-mtp1 layer-mtp3 tensor-16-users --quant IQ3_XXS --size full --minutes 30
+stop

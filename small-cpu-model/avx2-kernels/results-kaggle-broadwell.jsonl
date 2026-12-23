@@ -1,0 +1,37 @@
+{"kind": "memory_read_bandwidth", "threads": 1, "gb_per_s": 12.4}
+{"kind": "memory_read_bandwidth", "threads": 2, "gb_per_s": 23.9}
+{"kind": "memory_read_bandwidth", "threads": 4, "gb_per_s": 25.2}
+{"kind": "build", "name": "stock"}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 35.29, "samples": [34.77, 35.4, 35.7]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 15.03, "samples": [15.07, 15.0, 15.03]}
+{"kind": "build", "name": "patched"}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 62.87, "samples": [59.93, 64.33, 64.33]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 19.39, "samples": [19.28, 19.63, 19.25]}
+{"kind": "build", "name": "patched"}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 2, "prompt": 512, "generated": 0, "tokens_per_s": 53.31, "samples": [48.51, 55.72, 55.71]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 2, "prompt": 0, "generated": 128, "tokens_per_s": 16.23, "samples": [16.3, 16.22, 16.18]}
+{"kind": "build", "name": "stock"}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 35.33, "samples": [35.42, 35.61, 34.97]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 14.99, "samples": [14.96, 15.01, 15.0]}
+{"kind": "build", "name": "patched"}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 64.29, "samples": [64.12, 64.31, 64.46]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 19.18, "samples": [19.52, 18.87, 19.15]}
+{"kind": "build", "name": "stock"}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-Q4_0.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 15.9, "samples": [15.93, 15.88, 15.9]}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-Q4_0.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 9.11, "samples": [9.03, 9.2, 9.1]}
+{"kind": "build", "name": "patched"}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-Q4_0.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 26.26, "samples": [26.17, 26.34, 26.27]}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-Q4_0.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 11.2, "samples": [11.13, 11.22, 11.25]}
+{"kind": "build", "name": "patched"}
+{"kind": "generation", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "drafter": null, "options": [], "prompt": "agent", "tokens": 167, "tokens_per_s": 16.05, "drafted": null, "accepted": null}
+{"kind": "generation", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "drafter": null, "options": [], "prompt": "code", "tokens": 256, "tokens_per_s": 18.0, "drafted": null, "accepted": null}
+{"kind": "generation", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "drafter": "LFM3-1.7B-DFlash2-Q4_0.gguf", "options": ["--spec-type", "draft-dflash2", "--spec-draft-n-max", "3"], "prompt": "agent", "tokens": 167, "tokens_per_s": 14.96, "drafted": 180, "accepted": 106}
+{"kind": "generation", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "drafter": "LFM3-1.7B-DFlash2-Q4_0.gguf", "options": ["--spec-type", "draft-dflash2", "--spec-draft-n-max", "3"], "prompt": "code", "tokens": 256, "tokens_per_s": 12.32, "drafted": 348, "accepted": 139}
+{"kind": "generation", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "drafter": "LFM3-1.7B-DFlash2-Q4_0.gguf", "options": ["--spec-type", "draft-dflash2", "--spec-draft-n-max", "7"], "prompt": "agent", "tokens": 167, "tokens_per_s": 9.26, "drafted": 315, "accepted": 121}
+{"kind": "generation", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "drafter": "LFM3-1.7B-DFlash2-Q4_0.gguf", "options": ["--spec-type", "draft-dflash2", "--spec-draft-n-max", "7"], "prompt": "code", "tokens": 256, "tokens_per_s": 5.87, "drafted": 708, "accepted": 153}
+{"kind": "generation", "model": "MiniCPM5-15B-A2.5B-Q4_0.gguf", "drafter": null, "options": [], "prompt": "agent", "tokens": 55, "tokens_per_s": 9.25, "drafted": null, "accepted": null}
+{"kind": "generation", "model": "MiniCPM5-15B-A2.5B-Q4_0.gguf", "drafter": null, "options": [], "prompt": "code", "tokens": 256, "tokens_per_s": 10.61, "drafted": null, "accepted": null}
+{"kind": "generation", "model": "MiniCPM5-15B-A2.5B-Q4_0.gguf", "drafter": "MiniCPM5-15B-A2.5B-DSpark.gguf", "options": ["--spec-type", "draft-dspark", "--spec-draft-n-max", "3"], "prompt": "agent", "tokens": 82, "tokens_per_s": 5.49, "drafted": 120, "accepted": 41}
+{"kind": "generation", "model": "MiniCPM5-15B-A2.5B-Q4_0.gguf", "drafter": "MiniCPM5-15B-A2.5B-DSpark.gguf", "options": ["--spec-type", "draft-dspark", "--spec-draft-n-max", "3"], "prompt": "code", "tokens": 256, "tokens_per_s": 7.42, "drafted": 301, "accepted": 154}
+{"kind": "generation", "model": "MiniCPM5-15B-A2.5B-Q4_0.gguf", "drafter": "MiniCPM5-15B-A2.5B-DSpark.gguf", "options": ["--spec-type", "draft-dspark", "--spec-draft-n-max", "7"], "prompt": "agent", "tokens": 97, "tokens_per_s": 3.83, "drafted": 224, "accepted": 64}
+{"kind": "generation", "model": "MiniCPM5-15B-A2.5B-Q4_0.gguf", "drafter": "MiniCPM5-15B-A2.5B-DSpark.gguf", "options": ["--spec-type", "draft-dspark", "--spec-draft-n-max", "7"], "prompt": "code", "tokens": 256, "tokens_per_s": 4.09, "drafted": 611, "accepted": 165}

@@ -1,0 +1,434 @@
+[
+ {
+  "engine": "llama.cpp b13368",
+  "model": "lfm3-q4_0",
+  "settings": "t4",
+  "test": "prefill 512",
+  "median": 41.5,
+  "values": [
+   40.95,
+   41.5,
+   41.63
+  ]
+ },
+ {
+  "engine": "llama.cpp b13368",
+  "model": "lfm3-q4_0",
+  "settings": "t4",
+  "test": "prefill 4096",
+  "median": 39.39,
+  "values": [
+   39.34,
+   39.4,
+   39.39
+  ]
+ },
+ {
+  "engine": "llama.cpp b13368",
+  "model": "lfm3-q4_0",
+  "settings": "t4",
+  "test": "decode 256",
+  "median": 15.72,
+  "values": [
+   16.46,
+   15.72,
+   11.87
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "lfm3-q4_0",
+  "settings": "t4 -rtr 1",
+  "test": "prefill 512",
+  "median": 72.17,
+  "values": [
+   71.15,
+   72.17,
+   73.21
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "lfm3-q4_0",
+  "settings": "t4 -rtr 1",
+  "test": "prefill 4096",
+  "median": 65.03,
+  "values": [
+   64.99,
+   65.29,
+   65.03
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "lfm3-q4_0",
+  "settings": "t4 -rtr 1",
+  "test": "decode 256",
+  "median": 19.27,
+  "values": [
+   19.28,
+   19.26,
+   19.27
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "lfm3-q4_0",
+  "settings": "t4 -rtr 0",
+  "test": "prefill 512",
+  "median": 53.25,
+  "values": [
+   53.19,
+   53.25,
+   53.26
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "lfm3-q4_0",
+  "settings": "t4 -rtr 0",
+  "test": "decode 128",
+  "median": 15.53,
+  "values": [
+   15.53,
+   15.38,
+   15.56
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "lfm3-q4_0",
+  "settings": "t2 -rtr 1",
+  "test": "prefill 512",
+  "median": 60.98,
+  "values": [
+   62.09,
+   60.62,
+   60.98
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "lfm3-q4_0",
+  "settings": "t2 -rtr 1",
+  "test": "decode 128",
+  "median": 14.78,
+  "values": [
+   14.61,
+   14.78,
+   14.82
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "lfm3-q4_0",
+  "settings": "t3 -rtr 1",
+  "test": "prefill 512",
+  "median": 54.94,
+  "values": [
+   54.88,
+   54.94,
+   55.11
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "lfm3-q4_0",
+  "settings": "t3 -rtr 1",
+  "test": "decode 128",
+  "median": 15.22,
+  "values": [
+   15.22,
+   15.34,
+   15.2
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "lfm3-q4_k_m",
+  "settings": "t4 -rtr 1",
+  "test": "prefill 512",
+  "median": 55.84,
+  "values": [
+   55.84,
+   56.21,
+   55.83
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "lfm3-q4_k_m",
+  "settings": "t4 -rtr 1",
+  "test": "decode 128",
+  "median": 17.02,
+  "values": [
+   17.28,
+   16.98,
+   17.02
+  ]
+ },
+ {
+  "engine": "OpenVINO 2027.0 nightly",
+  "model": "lfm3-int4-ov",
+  "settings": "t4 PA",
+  "test": "prefill 512",
+  "median": 37.28,
+  "values": [
+   20.82,
+   37.74,
+   37.28
+  ]
+ },
+ {
+  "engine": "OpenVINO 2027.0 nightly",
+  "model": "lfm3-int4-ov",
+  "settings": "t4 PA",
+  "test": "decode 256 after 512",
+  "median": 4.93,
+  "values": [
+   4.93,
+   4.68,
+   4.93
+  ]
+ },
+ {
+  "engine": "OpenVINO 2027.0 nightly",
+  "model": "lfm3-int4-ov",
+  "settings": "t4 PA",
+  "test": "prefill 4096",
+  "median": 38.43,
+  "values": [
+   36.15,
+   38.59,
+   38.43
+  ]
+ },
+ {
+  "engine": "OpenVINO 2027.0 nightly",
+  "model": "lfm3-int4-ov",
+  "settings": "t4 PA",
+  "test": "decode 16 after 4096",
+  "median": 4.37,
+  "values": [
+   4.33,
+   4.37,
+   4.39
+  ]
+ },
+ {
+  "engine": "OpenVINO 2027.0 nightly",
+  "model": "lfm3-int4-ov",
+  "settings": "t4 SDPA",
+  "test": "prefill 512",
+  "median": 37.46,
+  "values": [
+   26.15,
+   37.46,
+   37.47
+  ]
+ },
+ {
+  "engine": "OpenVINO 2027.0 nightly",
+  "model": "lfm3-int4-ov",
+  "settings": "t4 SDPA",
+  "test": "decode 256 after 512",
+  "median": 4.8,
+  "values": [
+   4.83,
+   4.8,
+   4.48
+  ]
+ },
+ {
+  "engine": "OpenVINO 2027.0 nightly",
+  "model": "lfm3-int4-ov",
+  "settings": "t4 SDPA",
+  "test": "prefill 4096",
+  "median": 31.09,
+  "values": [
+   28.62,
+   31.24,
+   31.09
+  ]
+ },
+ {
+  "engine": "OpenVINO 2027.0 nightly",
+  "model": "lfm3-int4-ov",
+  "settings": "t4 SDPA",
+  "test": "decode 16 after 4096",
+  "median": 4.37,
+  "values": [
+   4.35,
+   4.41,
+   4.37
+  ]
+ },
+ {
+  "engine": "ONNX Runtime 1.32.0",
+  "model": "lfm3-onnx-q4",
+  "settings": "t4",
+  "test": "prefill 512",
+  "median": 41.78,
+  "values": [
+   41.73,
+   41.78,
+   43.18
+  ]
+ },
+ {
+  "engine": "ONNX Runtime 1.32.0",
+  "model": "lfm3-onnx-q4",
+  "settings": "t4",
+  "test": "decode 256 after 512",
+  "median": 11.21,
+  "values": [
+   11.21,
+   11.23,
+   11.15
+  ]
+ },
+ {
+  "engine": "ONNX Runtime 1.32.0",
+  "model": "lfm3-onnx-q4",
+  "settings": "t4",
+  "test": "prefill 4096",
+  "median": 39.09,
+  "values": [
+   39.09,
+   36.7,
+   40.06
+  ]
+ },
+ {
+  "engine": "ONNX Runtime 1.32.0",
+  "model": "lfm3-onnx-q4",
+  "settings": "t4",
+  "test": "decode 16 after 4096",
+  "median": 6.35,
+  "values": [
+   6.35,
+   6.52,
+   6.28
+  ]
+ },
+ {
+  "engine": "LiteRT-LM 0.21.0",
+  "model": "lfm3-mixed-int4",
+  "settings": "t4",
+  "test": "prefill 512",
+  "median": 33.4,
+  "values": [
+   33.48,
+   33.4,
+   33.32
+  ]
+ },
+ {
+  "engine": "LiteRT-LM 0.21.0",
+  "model": "lfm3-mixed-int4",
+  "settings": "t4",
+  "test": "decode 256 after 512",
+  "median": 10.37,
+  "values": [
+   10.36,
+   10.39,
+   10.37
+  ]
+ },
+ {
+  "engine": "llama.cpp b13368",
+  "model": "nanbeige-q4_k_m",
+  "settings": "t4",
+  "test": "prefill 512",
+  "median": 9.67,
+  "values": [
+   9.54,
+   9.67,
+   9.83
+  ]
+ },
+ {
+  "engine": "llama.cpp b13368",
+  "model": "nanbeige-q4_k_m",
+  "settings": "t4",
+  "test": "decode 64",
+  "median": 4.25,
+  "values": [
+   4.24,
+   4.28,
+   4.25
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "nanbeige-q4_k_m",
+  "settings": "t4 -rtr 1",
+  "test": "prefill 512",
+  "median": 12.35,
+  "values": [
+   11.91,
+   12.38,
+   12.35
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "nanbeige-q4_k_m",
+  "settings": "t4 -rtr 1",
+  "test": "decode 64",
+  "median": 4.42,
+  "values": [
+   4.42,
+   4.42,
+   4.39
+  ]
+ },
+ {
+  "engine": "llama.cpp b13368",
+  "model": "nanbeige-q4_0",
+  "settings": "t4",
+  "test": "prefill 512",
+  "median": 9.31,
+  "values": [
+   9.33,
+   9.31,
+   9.28
+  ]
+ },
+ {
+  "engine": "llama.cpp b13368",
+  "model": "nanbeige-q4_0",
+  "settings": "t4",
+  "test": "decode 64",
+  "median": 4.49,
+  "values": [
+   2.94,
+   4.52,
+   4.49
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "nanbeige-q4_0",
+  "settings": "t4 -rtr 1",
+  "test": "prefill 512",
+  "median": 15.87,
+  "values": [
+   15.87,
+   15.0,
+   15.9
+  ]
+ },
+ {
+  "engine": "ik_llama.cpp 025ea70",
+  "model": "nanbeige-q4_0",
+  "settings": "t4 -rtr 1",
+  "test": "decode 64",
+  "median": 5.24,
+  "values": [
+   5.27,
+   5.24,
+   5.22
+  ]
+ }
+]
