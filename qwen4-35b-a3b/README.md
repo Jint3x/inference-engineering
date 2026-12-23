@@ -5,6 +5,7 @@ with two Tesla T4 GPUs (16 GB each, no BF16 or FP8 support), at a quality close 
 
 **Chosen setup:** Q4_K_S with [NInfer-all](ninfer-all/). With the same version, its best speeds are above llama.cpp's:
 153 against 81 tokens/s on code, 79 against 57 on prose, and 197 against 134 in total with 8 requests at once.
+[fast_start.py](fast-start/) has its server ready about 75 seconds after a notebook starts.
 
 Best llama.cpp results (tokens/s; single short runs, except IQ3_XXS with 1 request: median of 3):
 
@@ -34,5 +35,10 @@ Best llama.cpp results (tokens/s; single short runs, except IQ3_XXS with 1 reque
 | [llamacpp-build](llamacpp-build/) | llama.cpp built for the T4, with NCCL | works on two T4s |
 | [llamacpp-split-modes](llamacpp-split-modes/) | Which way of splitting the model over two GPUs is fastest? | done: tensor split without drafting, layer split with MTP drafting |
 | [llamacpp-one-copy-per-gpu](llamacpp-one-copy-per-gpu/) | Is one full copy per GPU better than a split? | done: yes with 2 to 8 requests at once, not with 1 or 16 |
+| [ninfer-all](ninfer-all/) | How fast is NInfer-all, with which split and drafting? | done for Q4_K_S: tensor split, 70 tokens/s without drafting |
+| [context-limits](context-limits/) | How much context fits, and how fast are two agents? | mostly estimated: two windows of 200,000 tokens start |
+| [fast-start](fast-start/) | How can the server be ready sooner? | done: 66 to 68 s instead of 11 minutes |
+| [exllamav3](exllamav3/) | How fast is ExLlamaV3? | dropped: the first try failed, the fixes are untested |
 
-`tools/` holds code that several experiments share.
+`gpu-worker/` runs several experiments in one GPU session. `bench/` holds the client and server helpers of the
+NInfer-all experiments, and `tools/` those of the llama.cpp ones.
