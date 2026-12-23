@@ -1,5 +1,20 @@
+diff --git a/common/common.cpp b/common/common.cpp
+index fa74f3a..88104d9 100644
+--- a/common/common.cpp
++++ b/common/common.cpp
+@@ -338,8 +338,8 @@ bool common_speculative_validate_chain(const common_params_speculative & params,
+             return fail("two-stage speculative mode currently requires a self-spec stage first");
+         }
+ 
+-        if (second != COMMON_SPECULATIVE_TYPE_MTP && second != COMMON_SPECULATIVE_TYPE_DRAFT) {
+-            return fail("two-stage speculative mode currently supports only MTP or draft-model fallback after self-spec");
++        if (second != COMMON_SPECULATIVE_TYPE_MTP && second != COMMON_SPECULATIVE_TYPE_DRAFT && !common_speculative_type_is_dflash_family(second)) {
++            return fail("two-stage speculative mode currently supports only MTP, DFlash, DSpark or draft-model fallback after self-spec");
+         }
+     }
+ 
 diff --git a/common/speculative-dflash-impl.h b/common/speculative-dflash-impl.h
-index 940b33e..fa57914 100644
+index 940b33e..a0f3a97 100644
 --- a/common/speculative-dflash-impl.h
 +++ b/common/speculative-dflash-impl.h
 @@ -108,6 +108,7 @@ struct common_speculative_state_dflash : public common_speculative_state {
@@ -10,7 +25,15 @@ index 940b33e..fa57914 100644
      bool is_dflash2 = false;
      bool ready = false;
  
-@@ -159,6 +160,10 @@ struct common_speculative_state_dflash : public common_speculative_state {
+@@ -126,6 +127,7 @@ struct common_speculative_state_dflash : public common_speculative_state {
+     int32_t target_window_ring_write_pos = 0;
+     int32_t target_window_ring_filled = 0;
+     uint64_t target_window_version = 0;
++    uint64_t applied_window_version = 0;    // the last one that reached the drafter's cache
+     int32_t target_window_keep_rows = 0;
+     int32_t target_window_append_rows = 0;
+     bool target_window_replace = false;
+@@ -159,6 +161,10 @@ struct common_speculative_state_dflash : public common_speculative_state {
              is_dflash2 = std::atoi(selector_top_k) > 0;
          }
          const bool has_dspark_head = llama_model_dflash_has_dspark_head(model_dft);
@@ -21,7 +44,33 @@ index 940b33e..fa57914 100644
          if (is_dspark != has_dspark_head) {
              LOG_ERR("%s: %s stage requires %s DSpark Markov tensors\n", __func__,
                      is_dspark ? "dspark" : "dflash",
-@@ -391,7 +396,7 @@ struct common_speculative_state_dflash : public common_speculative_state {
+@@ -302,7 +308,7 @@ struct common_speculative_state_dflash : public common_speculative_state {
+     }
+ 
+     void begin(const llama_tokens & prompt) override {
+-        GGML_UNUSED(prompt);
++        llama_dflash_note_tokens(ctx_dft, prompt.data(), prompt.size());
+         llama_kv_cache_clear(ctx_dft);
+         llama_reset_dflash_kv_cache_state(ctx_dft);
+         proposal_dists.clear();
+@@ -331,6 +337,8 @@ struct common_speculative_state_dflash : public common_speculative_state {
+             return;
+         }
+ 
++        llama_dflash_note_tokens(ctx_dft, &id_last, 1);
++
+         const int32_t max_draft_tokens = is_dsv4_dspark ? query_capacity : (is_dspark ? block_size : block_size - 1);
+         if (is_dsv4_dspark && params.n_max > query_capacity) {
+             LOG_ERR("%s: DSV4 DSpark runtime width %d exceeds allocated query capacity %d\n",
+@@ -376,6 +384,7 @@ struct common_speculative_state_dflash : public common_speculative_state {
+             }
+         }
+ 
++        applied_window_version = target_window_version;
+         llama_kv_cache_clear(ctx_dft);
+         batch.n_tokens = 0;
+         const bool output_seed_row = is_dspark;
+@@ -391,7 +400,7 @@ struct common_speculative_state_dflash : public common_speculative_state {
              common_batch_add(batch, mask_token_id, draft_pos_base + i, { 0 }, output_mask_rows);
          }
  
@@ -30,7 +79,7 @@ index 940b33e..fa57914 100644
  
          const int decode_status = llama_decode(ctx_dft, batch);
          if (cache_plan.rebuild_cache && cache_needs_update) {
-@@ -475,8 +480,15 @@ struct common_speculative_state_dflash : public common_speculative_state {
+@@ -475,8 +484,15 @@ struct common_speculative_state_dflash : public common_speculative_state {
          }
  
          result.reserve((size_t) n_keep);
@@ -47,6 +96,76 @@ index 940b33e..fa57914 100644
              llama_token id = llama_get_dflash_draft_token_ith(ctx_dft, i);
              float prob = 1.0f;
              if (id == LLAMA_TOKEN_NULL || want_prob) {
+@@ -636,6 +652,7 @@ static void dflash_project_prompt_kv_cache(common_speculative_state_dflash & sta
+         LOG_ERR("%s: failed to project prompt DFlash K/V cache\n", __func__);
+         return;
+     }
++    state.applied_window_version = state.target_window_version;
+ 
+     state.rebuild_count++;
+     state.rebuild_rows += (uint64_t) state.target_window_rows;
+@@ -760,8 +777,15 @@ static bool dflash_append_target_features(
+         std::copy(state.target_window_pos.end() - keep_old_rows, state.target_window_pos.end(), next_window_pos.begin());
+     }
+ 
+-    state.target_window_append_features.assign(row_data, row_data + (size_t) n_rows * row_width);
+-    dflash_ring_append_rows(state, state.target_window_append_features.data(), n_rows);
++    // When another stage drafted in between, the drafter has not seen the previous rows yet: hand it all of them at once.
++    const bool pending = state.target_window_version != state.applied_window_version;
++    const bool merge   = pending && !state.target_window_replace &&
++        state.target_window_append_features.size() == (size_t) state.target_window_append_rows * row_width;
++    if (!merge) {
++        state.target_window_append_features.clear();
++    }
++    state.target_window_append_features.insert(state.target_window_append_features.end(), row_data, row_data + (size_t) n_rows * row_width);
++    dflash_ring_append_rows(state, row_data, n_rows);
+     std::copy(new_positions.begin(), new_positions.end(), next_window_pos.begin() + keep_old_rows);
+ 
+     state.target_window_pos.swap(next_window_pos);
+@@ -769,7 +793,16 @@ static bool dflash_append_target_features(
+     state.target_window_rows = keep_old_rows + n_rows;
+     state.target_window_ring_filled = state.target_window_rows;
+     state.last_target_pos = state.target_window_pos.empty() ? -1 : state.target_window_pos.back();
+-    dflash_record_window_update(state, keep_old_rows, n_rows, false);
++    const int32_t append_rows = merge ? state.target_window_append_rows + n_rows : n_rows;
++    if ((pending && !merge) || append_rows >= state.target_window_rows) {
++        std::vector<float>().swap(state.target_window_append_features);
++        dflash_record_window_update(state, 0, state.target_window_rows, true);
++    } else {
++        dflash_record_window_update(state, state.target_window_rows - append_rows, append_rows, false);
++    }
++    if (pending) {
++        state.target_window_version = state.applied_window_version + 1;
++    }
+     return true;
+ }
+ 
+diff --git a/examples/server/server-context.cpp b/examples/server/server-context.cpp
+index 109a6a6..c14f599 100644
+--- a/examples/server/server-context.cpp
++++ b/examples/server/server-context.cpp
+@@ -3902,8 +3902,8 @@ void server_context::add_sampled_tokens() {
+             }
+ 
+             static const llama_tokens empty_prompt;
+-            // DFlash/DSpark drafts ignore the text stream, so skip it when mtmd is loaded
+-            const llama_tokens & cached_text_tokens = slot.params.speculative.has_dflash_family_stage()
++            // DFlash/DSpark drafts only need the text stream for their short list, so skip it when mtmd is loaded
++            const llama_tokens & cached_text_tokens = mctx && slot.params.speculative.has_dflash_family_stage()
+                 ? empty_prompt
+                 : slot.uses_mtp() && !slot.params.speculative.has_composite_stage_chain()
+                     ? empty_prompt
+@@ -5513,8 +5513,8 @@ void server_context::process_batch_tokens(int32_t & n_batch) {
+ 
+             if (slot.n_decoded == 0 && slot.can_speculate()) {
+                 static const llama_tokens empty_prompt;
+-                // DFlash/DSpark drafts ignore the text stream, so skip it when mtmd is loaded
+-                const llama_tokens & spec_prompt = slot.params.speculative.has_dflash_family_stage()
++                // DFlash/DSpark drafts only need the text stream for their short list, so skip it when mtmd is loaded
++                const llama_tokens & spec_prompt = mctx && slot.params.speculative.has_dflash_family_stage()
+                     ? empty_prompt
+                     : slot.uses_mtp() && !slot.params.speculative.has_composite_stage_chain()
+                         ? empty_prompt
 diff --git a/ggml/src/CMakeLists.txt b/ggml/src/CMakeLists.txt
 index 9bd1784..9409996 100644
 --- a/ggml/src/CMakeLists.txt
@@ -149,12 +268,24 @@ index 0dcd391..bd4857f 100644
  
      inline const char * src1_row(int iy) const {
          if (!row_mapping) return cy + (cur_y + iy)*by;
+diff --git a/ggml/src/iqk/iqk_cpu_ops.cpp b/ggml/src/iqk/iqk_cpu_ops.cpp
+index 90be112..83b1399 100644
+--- a/ggml/src/iqk/iqk_cpu_ops.cpp
++++ b/ggml/src/iqk/iqk_cpu_ops.cpp
+@@ -495,6 +495,7 @@ void iqk_mul_multi_add(struct ggml_tensor * dst, int ith, int nth) {
+             c1 += src1->nb[1];
+             x0 = (const float *)c0;
+             x1 = (const float *)c1;
++            if (x1[0] == 0) continue;  // the expert was left out, its row holds nothing
+             for (int k = 0; k < ne00; ++k) y[k] += x0[k] * x1[0];
+         }
+     }
 diff --git a/ggml/src/iqk/iqk_flash_attn_amx.cpp b/ggml/src/iqk/iqk_flash_attn_amx.cpp
 new file mode 100644
-index 0000000..fc541ec
+index 0000000..46c2835
 --- /dev/null
 +++ b/ggml/src/iqk/iqk_flash_attn_amx.cpp
-@@ -0,0 +1,310 @@
+@@ -0,0 +1,333 @@
 +//
 +// Flash attention with AMX for grouped-query models in which 16 query heads share one key and value head,
 +// with the K and V cache in BF16.
@@ -181,6 +312,8 @@ index 0000000..fc541ec
 +constexpr int kHeads    = 16;    // query heads per KV head
 +constexpr int kBlock    = 32;    // earlier tokens per pair of tiles
 +constexpr int kChunk    = 128;   // earlier tokens that stay in cache together
++// lines per place that are fetched ahead at each step of packing V, of the scores and of the weights
++constexpr int kFetchPack = 1, kFetchScores = 16, kFetchWeights = 2;
 +constexpr int kTile     = 1024;  // bytes
 +constexpr int kMaxQueries = 32;  // queries of a prompt that share one interleaved chunk of V
 +
@@ -225,18 +358,14 @@ index 0000000..fc541ec
 +    ~TileConfig() { _tile_release(); }
 +};
 +
-+// exp(x) for x <= 0
++// exp(x) for x <= 0, to about 1e-4 of the result. The weights are rounded to 8 bits afterwards.
 +inline __m512 exp_neg(__m512 x) {
-+    x = _mm512_max_ps(x, _mm512_set1_ps(-100.f));
-+    const __m512 n = _mm512_roundscale_ps(_mm512_mul_ps(x, _mm512_set1_ps(1.44269504f)), _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
-+    __m512 r = _mm512_fnmadd_ps(n, _mm512_set1_ps(0.693359375f), x);
-+    r = _mm512_fnmadd_ps(n, _mm512_set1_ps(-2.12194440e-4f), r);
-+    __m512 p = _mm512_set1_ps(8.3333333e-3f);
-+    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(4.1666667e-2f));
-+    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(1.6666667e-1f));
-+    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(0.5f));
-+    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(1.0f));
-+    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(1.0f));
++    const __m512 t = _mm512_max_ps(_mm512_mul_ps(x, _mm512_set1_ps(1.44269504f)), _mm512_set1_ps(-140.f));
++    const __m512 n = _mm512_roundscale_ps(t, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC), r = _mm512_sub_ps(t, n);
++    __m512 p = _mm512_set1_ps(5.5171670e-2f);
++    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(2.4261114e-1f));
++    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(6.9326099e-1f));
++    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(9.9992807e-1f));
 +    return _mm512_scalef_ps(p, n);
 +}
 +
@@ -257,6 +386,21 @@ index 0000000..fc541ec
 +    }
 +}
 +
++// The next chunk of K and V, fetched into L2 a few lines at a time while the current one is used. Reading four places
++// in turn gets more out of memory than one.
++struct Fetch {
++    const char * place[4] = {};
++    size_t next = 0, end = 0;   // lines per place
++    void start(const char * k, const char * v, size_t bytes) {
++        const size_t half = bytes/128*64;
++        place[0] = k; place[1] = k + half; place[2] = v; place[3] = v + half;
++        next = 0; end = half/64;
++    }
++    inline void step(int lines) {
++        for (; lines > 0 && next < end; --lines, ++next) for (auto p : place) _mm_prefetch(p + 64*next, _MM_HINT_T1);
++    }
++};
++
 +// queries of 16 heads, scaled: tile p holds dimensions 32p to 32p + 31, a row per pair of dimensions, a column per head
 +void pack_q(int Dk, float scale, const char * q, size_t head_stride, char * out) {
 +    const auto vscale = _mm512_set1_ps(scale);
@@ -272,15 +416,15 @@ index 0000000..fc541ec
 +}
 +
 +// pairs of V rows interleaved: tile [block][d/16], a row per pair of tokens
-+void pack_v(int Dv, int n, const char * v, size_t stride, size_t ahead, char * out) {
++void pack_v(int Dv, int n, const char * v, size_t stride, Fetch & fetch, char * out) {
 +    alignas(64) static const uint16_t lo[32] = { 0,32,1,33,2,34,3,35,4,36,5,37,6,38,7,39,8,40,9,41,10,42,11,43,12,44,13,45,14,46,15,47 };
 +    alignas(64) static const uint16_t hi[32] = { 16,48,17,49,18,50,19,51,20,52,21,53,22,54,23,55,24,56,25,57,26,58,27,59,28,60,29,61,30,62,31,63 };
 +    const auto vlo = _mm512_load_si512(lo), vhi = _mm512_load_si512(hi);
 +    for (int b = 0; b < n/kBlock; ++b) for (int r = 0; r < 16; ++r) {
 +        auto a0 = v + (size_t(b)*kBlock + 2*r)*stride, a1 = a0 + stride;
++        fetch.step(kFetchPack);
 +        for (int d = 0; d < Dv/32; ++d) {
 +            auto x0 = _mm512_loadu_si512(a0 + 64*d), x1 = _mm512_loadu_si512(a1 + 64*d);
-+            _mm_prefetch(a0 + ahead + 64*d, _MM_HINT_T1); _mm_prefetch(a1 + ahead + 64*d, _MM_HINT_T1);
 +            auto o = out + (size_t(b)*(Dv/16) + 2*d)*kTile + 64*r;
 +            _mm512_store_si512(o,         _mm512_permutex2var_epi16(x0, vlo, x1));
 +            _mm512_store_si512(o + kTile, _mm512_permutex2var_epi16(x0, vhi, x1));
@@ -303,7 +447,7 @@ index 0000000..fc541ec
 +}
 +
 +// one query (16 heads) against n earlier tokens
-+void add_chunk(int Dk, int Dv, int n, const char * q, const char * k, size_t stride_k, size_t ahead, const char * packed_v,
++void add_chunk(int Dk, int Dv, int n, const char * q, const char * k, size_t stride_k, Fetch & fetch, const char * packed_v,
 +        const ggml_fp16_t * mask, float * scores, char * weights, State & s) {
 +    const int nb = n/kBlock;
 +    __mmask32 open = 0;
@@ -320,16 +464,24 @@ index 0000000..fc541ec
 +        _tile_loadd(2, k0 + 128, stride_k); _tile_dpbf16ps(0, 2, 6); _tile_loadd(3, k1 + 128, stride_k); _tile_dpbf16ps(1, 3, 6);
 +        _tile_loadd(2, k0 + 192, stride_k); _tile_dpbf16ps(0, 2, 7); _tile_loadd(3, k1 + 192, stride_k); _tile_dpbf16ps(1, 3, 7);
 +        _tile_stored(0, scores + size_t(b)*kBlock*kHeads, 64); _tile_stored(1, scores + (size_t(b)*kBlock + 16)*kHeads, 64);
-+        if (ahead) for (int i = 0; i < kBlock; ++i) for (int l = 0; l < 4; ++l) _mm_prefetch(k0 + ahead + i*stride_k + 64*l, _MM_HINT_T1);
++        fetch.step(kFetchScores);
 +    }
 +
 +    __m512 top = _mm512_load_ps(s.M);
 +    const __m512 old = top;
-+    for (int i = 0; i < n; ++i) {
-+        __m512 x = _mm512_load_ps(scores + size_t(i)*kHeads);
-+        if (mask[i]) { x = _mm512_add_ps(x, _mm512_set1_ps(mask[i] == 0xfc00 ? -INFINITY : _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128(mask[i]))))); _mm512_store_ps(scores + size_t(i)*kHeads, x); }
-+        top = _mm512_max_ps(top, x);
++    __m512 tops[4] = { top, top, top, top };
++    for (int b = 0; b < nb; ++b) {
++        auto p = scores + size_t(b)*kBlock*kHeads;
++        auto m = mask + size_t(b)*kBlock;
++        if (_mm512_test_epi16_mask(_mm512_loadu_si512(m), _mm512_loadu_si512(m))) {
++            for (int i = 0; i < kBlock; ++i) if (m[i]) {
++                const float add = m[i] == 0xfc00 ? -INFINITY : _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128(m[i])));
++                _mm512_store_ps(p + i*kHeads, _mm512_add_ps(_mm512_load_ps(p + i*kHeads), _mm512_set1_ps(add)));
++            }
++        }
++        for (int i = 0; i < kBlock; i += 4) for (int j = 0; j < 4; ++j) tops[j] = _mm512_max_ps(tops[j], _mm512_load_ps(p + (i + j)*kHeads));
 +    }
++    top = _mm512_max_ps(_mm512_max_ps(tops[0], tops[1]), _mm512_max_ps(tops[2], tops[3]));
 +    __m512 sum = _mm512_load_ps(s.S);
 +    if (_mm512_cmp_ps_mask(top, old, _CMP_GT_OQ)) {
 +        alignas(64) float factor[16];
@@ -347,6 +499,7 @@ index 0000000..fc541ec
 +            auto p  = scores + (size_t(b)*kBlock + 2*r)*kHeads;
 +            auto w0 = exp_neg(_mm512_sub_ps(_mm512_load_ps(p), top)), w1 = exp_neg(_mm512_sub_ps(_mm512_load_ps(p + 16), top));
 +            sum  = _mm512_add_ps(sum, _mm512_add_ps(w0, w1));
++            fetch.step(kFetchWeights);
 +            x[r] = _mm512_permutexvar_epi16(vpair, (__m512i)_mm512_cvtne2ps_pbh(w1, w0));
 +        }
 +        transpose_16x16(x);
@@ -401,13 +554,14 @@ index 0000000..fc541ec
 +        }
 +        for (int p = p0; p < p1; p += kChunk) {
 +            const int n = std::min(kChunk, p1 - p);
-+            const size_t ahead_k = p + kChunk < p1 ? kChunk*k->nb[1] : 0, ahead_v = p + kChunk < p1 ? kChunk*v->nb[1] : 0;
++            Fetch fetch;
++            if (p + n < p1) fetch.start((const char *)k->data + (p + n)*k->nb[1], (const char *)v->data + (p + n)*v->nb[1], std::min(kChunk, p1 - p - n)*k->nb[1]);
 +            for (int g = 0; g < s.nkvh; ++g) {
-+                pack_v(s.Dv, n, (const char *)v->data + p*v->nb[1] + g*v->nb[2], v->nb[1], ahead_v, packed_v);
++                pack_v(s.Dv, n, (const char *)v->data + p*v->nb[1] + g*v->nb[2], v->nb[1], fetch, packed_v);
 +                for (int iq = q0; iq < q1; ++iq) {
 +                    auto st = state(ith, iq - q0, g);
 +                    add_chunk(s.Dk, s.Dv, n, packed_q + (size_t(iq - q0)*s.nkvh + g)*s.packed_q(), (const char *)k->data + p*k->nb[1] + g*k->nb[2], k->nb[1],
-+                            iq == q0 ? ahead_k : 0, packed_v, (const ggml_fp16_t *)((const char *)mask->data + iq*mask->nb[1]) + p, scores, weights, st);
++                            fetch, packed_v, (const ggml_fp16_t *)((const char *)mask->data + iq*mask->nb[1]) + p, scores, weights, st);
 +                }
 +            }
 +        }
@@ -466,10 +620,10 @@ index 0000000..fc541ec
 +
 +#endif
 diff --git a/ggml/src/iqk/iqk_gemm_legacy_quants.cpp b/ggml/src/iqk/iqk_gemm_legacy_quants.cpp
-index 6ceeb6d..6f4a543 100644
+index 6ceeb6d..428c1d3 100644
 --- a/ggml/src/iqk/iqk_gemm_legacy_quants.cpp
 +++ b/ggml/src/iqk/iqk_gemm_legacy_quants.cpp
-@@ -2312,16 +2312,68 @@ static void mul_mat_q8_0_r8_q8_2(int n, const void * vx, size_t bx, const DataIn
+@@ -2312,16 +2312,67 @@ static void mul_mat_q8_0_r8_q8_2(int n, const void * vx, size_t bx, const DataIn
  #endif
  
  #ifdef HAVE_FANCY_SIMD
@@ -477,12 +631,12 @@ index 6ceeb6d..6f4a543 100644
 +#define IQK_READ_AHEAD 4096
 +#endif
 +
-+// 64 rows for a few tokens at a time. Every weight then comes from memory and is used only once or twice, so the four groups
-+// of 16 rows are worked on in turn: four places in memory at once are read faster than one after the other.
-+template <typename Dequant, int nrc_y>
-+static void mul_mat_iqX_ks_r16_q8_K_x4(int nb, const char * x, size_t bx, const Q8<nrc_y>& q8, const DataInfo& info, int ix, const char * next) {
++// Groups of 16 rows for up to 8 tokens at a time. With few tokens every weight comes from memory and is used only once or twice,
++// so four groups are worked on in turn: four places in memory at once are read faster than one after the other.
++// From 5 tokens on the arithmetic takes longer than the reading, and one group at a time is best.
++template <typename Dequant, int nrc_y, int k_groups>
++static void mul_mat_iqX_ks_r16_q8_K_groups(int nb, const char * x, size_t bx, const Q8<nrc_y>& q8, const DataInfo& info, int ix, const char * next) {
 +    using block = typename Dequant::type;
-+    constexpr int k_groups = 4;
 +    const size_t group = 16*bx, start = 16*sizeof(float);
 +    Dequant deq;
 +    __m512i qx[8];
@@ -522,12 +676,11 @@ index 6ceeb6d..6f4a543 100644
      Q8<nrc_y> q8(info);
      int nb = n / QK8_0;
 +    int first_x = 0;
-+    if constexpr (nrc_y <= 4) {
-+        if (nb % 8 == 0) {
-+            for (; first_x + 64 <= nrc_x; first_x += 64) {
-+                auto next = first_x + 64 < nrc_x ? (const char *)vx + (first_x + 64)*bx : info.next;
-+                mul_mat_iqX_ks_r16_q8_K_x4<Dequant, nrc_y>(nb, (const char *)vx + first_x*bx, bx, q8, info, first_x, next);
-+            }
++    if (nb % 8 == 0) {
++        constexpr int k_groups = nrc_y <= 4 ? 4 : 1, k_rows = 16*k_groups;
++        for (; first_x + k_rows <= nrc_x; first_x += k_rows) {
++            auto next = first_x + k_rows < nrc_x ? (const char *)vx + (first_x + k_rows)*bx : info.next;
++            mul_mat_iqX_ks_r16_q8_K_groups<Dequant, nrc_y, k_groups>(nb, (const char *)vx + first_x*bx, bx, q8, info, first_x, next);
 +        }
 +    }
      __m512i qx[8];
@@ -651,7 +804,7 @@ index feda7e5..44c80a2 100644
                              int neq3, int neq2, long nbq3, long nbq2,
                              int nek3, int nek2, long nbk3, long nbk2,
 diff --git a/src/graphs/build_dflash.cpp b/src/graphs/build_dflash.cpp
-index ac444df..0624102 100644
+index ac444df..e02999a 100644
 --- a/src/graphs/build_dflash.cpp
 +++ b/src/graphs/build_dflash.cpp
 @@ -1,6 +1,7 @@
@@ -662,18 +815,26 @@ index ac444df..0624102 100644
  
  #include <cmath>
  
-@@ -67,7 +68,9 @@ ggml_tensor * llm_build_context::build_dspark_logits(
+@@ -67,7 +68,10 @@ ggml_tensor * llm_build_context::build_dspark_logits(
          llm_build_context & llm,
          ggml_tensor * base_logits,
          ggml_tensor * input_tokens,
 -        ggml_tensor ** draft_tokens_out) {
 +        ggml_tensor ** draft_tokens_out,
 +        ggml_tensor * hidden,
-+        ggml_tensor ** confidence_out) {
++        ggml_tensor ** confidence_out,
++        bool use_short) {
      ggml_context * ctx0 = llm.ctx0;
      const llama_model & model = llm.model;
  
-@@ -83,6 +86,7 @@ ggml_tensor * llm_build_context::build_dspark_logits(
+@@ -80,14 +84,19 @@ ggml_tensor * llm_build_context::build_dspark_logits(
+     const int64_t n_tokens = base_logits->ne[1];
+     GGML_ASSERT(n_tokens > 0);
+ 
++    const auto & list = llm.lctx.dflash.short_list;
++    ggml_tensor * markov_w2 = !use_short ? model.dspark_markov_w2 : list.markov_w2 != nullptr ? list.markov_w2 : model.dspark_markov_w2_short;
++    ggml_tensor * short_ids = !use_short ? nullptr : list.ids != nullptr ? list.ids : model.dspark_short_ids;
++
      ggml_tensor * previous = ggml_view_1d(ctx0, input_tokens, 1, 0);
      ggml_tensor * chained = nullptr;
      ggml_tensor * draft_tokens = nullptr;
@@ -681,7 +842,22 @@ index ac444df..0624102 100644
  
      for (int64_t i = 0; i < n_tokens; ++i) {
          ggml_tensor * markov_w1 = ggml_get_rows_ext(
-@@ -103,8 +107,21 @@ ggml_tensor * llm_build_context::build_dspark_logits(
+                 ctx0, model.dspark_markov_w1, previous, true, false);
+-        ggml_tensor * markov_bias = llm_build_mm(model, ctx0, model.dspark_markov_w2, markov_w1);
++        ggml_tensor * markov_bias = llm_build_mm(model, ctx0, markov_w2, markov_w1);
+         ggml_tensor * base_row = ggml_view_2d(
+                 ctx0,
+                 base_logits,
+@@ -97,14 +106,30 @@ ggml_tensor * llm_build_context::build_dspark_logits(
+                 (size_t) i * base_logits->nb[1]);
+         ggml_tensor * biased_row = ggml_add(ctx0, base_row, markov_bias);
+         ggml_tensor * token = ggml_argmax(ctx0, biased_row);
++        if (use_short) {
++            token = ggml_reshape_1d(ctx0, ggml_get_rows(ctx0, short_ids, token), 1);
++        }
+ 
+         chained = chained == nullptr ? biased_row : ggml_concat(ctx0, chained, biased_row, 1);
+         draft_tokens = draft_tokens == nullptr ? token : ggml_concat(ctx0, draft_tokens, token, 0);
          if (i + 1 < n_tokens) {
              previous = token;
          }
@@ -703,7 +879,7 @@ index ac444df..0624102 100644
      if (draft_tokens_out != nullptr) {
          *draft_tokens_out = draft_tokens;
      }
-@@ -366,7 +383,10 @@ ggml_cgraph * llm_build_context::build_dflash() {
+@@ -366,7 +391,10 @@ ggml_cgraph * llm_build_context::build_dflash() {
      const int64_t ctx_len = lctx.dflash.visible_cross_ctx > 0
              ? (int64_t) lctx.dflash.visible_cross_ctx
              : std::max<int64_t>(1, (int64_t) cparams.n_ctx - (int64_t) hparams.dflash_block_size);
@@ -715,23 +891,26 @@ index ac444df..0624102 100644
  
      GGML_ASSERT(n_embd_head_k == n_embd_head_v);
      GGML_ASSERT(n_target_features > 0);
-@@ -620,7 +640,14 @@ ggml_cgraph * llm_build_context::build_dflash() {
+@@ -620,7 +648,17 @@ ggml_cgraph * llm_build_context::build_dflash() {
      }
  
      GGML_ASSERT(model.output_mtp != nullptr);
 -    ggml_tensor * result = build_output(lctx, ctx0, inpL, model.output_mtp, model.output_norm, cb);
 +    ggml_tensor * hidden_normed = nullptr;
 +    ggml_tensor * result = nullptr;
++    bool use_short = false;
 +    if (lctx.dflash.dspark && model.dspark_conf_proj != nullptr && !model.output_mtp->extra) {
 +        hidden_normed = llm_build_norm(ctx0, inpL, hparams, model.output_norm, nullptr, LLM_NORM_RMS, cb, -1);
-+        result = build_output(lctx, ctx0, hidden_normed, model.output_mtp, cb);
++        // Without a request for the scores of all tokens, the drafter only looks at its short list, if the file has one.
++        use_short = model.dspark_output_short != nullptr && !lctx.dflash.want_dspark_logits;
++        result = build_output(lctx, ctx0, hidden_normed, !use_short ? model.output_mtp : lctx.dflash.short_list.output != nullptr ? lctx.dflash.short_list.output : model.dspark_output_short, cb);
 +    } else {
 +        result = build_output(lctx, ctx0, inpL, model.output_mtp, model.output_norm, cb);
 +    }
      if (is_dflash2) {
          if (hparams.f_logit_scale != 0.0f) {
              result = ggml_scale(ctx0, result, hparams.f_logit_scale);
-@@ -639,6 +666,7 @@ ggml_cgraph * llm_build_context::build_dflash() {
+@@ -639,6 +677,7 @@ ggml_cgraph * llm_build_context::build_dflash() {
      ggml_build_forward_expand(gf, result);
  
      lctx.dflash.draft_tokens_tensor = nullptr;
@@ -739,13 +918,13 @@ index ac444df..0624102 100644
      lctx.dflash.draft_lattice_tensor = nullptr;
      lctx.dflash.draft_lattice_ids_tensor = nullptr;
      lctx.dflash.draft_lattice_top_k = 0;
-@@ -709,8 +737,15 @@ ggml_cgraph * llm_build_context::build_dflash() {
+@@ -709,8 +748,15 @@ ggml_cgraph * llm_build_context::build_dflash() {
  
      ggml_tensor * draft_tokens = nullptr;
      if (lctx.dflash.dspark) {
 -        result = build_dspark_logits(*this, result, lctx.inp_tokens, &draft_tokens);
 +        ggml_tensor * confidence = nullptr;
-+        result = build_dspark_logits(*this, result, lctx.inp_tokens, &draft_tokens, hidden_normed, &confidence);
++        result = build_dspark_logits(*this, result, lctx.inp_tokens, &draft_tokens, hidden_normed, &confidence, use_short);
          cb(result, "result_output", -1);
 +        if (confidence != nullptr) {
 +            ggml_set_name(confidence, "draft_confidence");
@@ -756,27 +935,118 @@ index ac444df..0624102 100644
      } else {
          draft_tokens = ggml_argmax(ctx0, result);
      }
+diff --git a/src/llama-build-context.cpp b/src/llama-build-context.cpp
+index 1af1723..fcabcec 100644
+--- a/src/llama-build-context.cpp
++++ b/src/llama-build-context.cpp
+@@ -1982,6 +1982,47 @@ ggml_tensor * llm_build_context::llm_build_ffn(
+ }
+ 
+ 
++// Weights [1, n_expert_used, n_tokens], largest first. Drops the last ones of each token while they add up to less than
++// thresh_experts of the token's sum, but keeps at least min_experts.
++static void llm_drop_weak_experts(ggml_tensor * dst, const ggml_tensor * src, int ith, int /*nth*/, void * userdata) {
++    if (ith > 0) {
++        return;
++    }
++    const auto & cparams = *(const llama_cparams *) userdata;
++    const int n = (int) src->ne[1];
++    for (int64_t t = 0; t < src->ne[2]; ++t) {
++        const float * x = (const float *) ((const char *) src->data + t*src->nb[2]);
++        float * y = (float *) ((char *) dst->data + t*dst->nb[2]);
++        float sum = 0;
++        for (int i = 0; i < n; ++i) {
++            y[i] = x[i];
++            sum += x[i];
++        }
++        float dropped = 0;
++        for (int i = n - 1; i >= cparams.min_experts; --i) {
++            dropped += x[i];
++            if (!(dropped < cparams.thresh_experts*sum)) {
++                break;
++            }
++            y[i] = 0;
++        }
++    }
++}
++
++static void llm_drop_weak_expert_ids(ggml_tensor * dst, const ggml_tensor * ids, const ggml_tensor * weights, int ith, int /*nth*/, void * /*userdata*/) {
++    if (ith > 0) {
++        return;
++    }
++    for (int64_t t = 0; t < ids->ne[1]; ++t) {
++        const int32_t * x = (const int32_t *) ((const char *) ids->data + t*ids->nb[1]);
++        const float   * w = (const float *) ((const char *) weights->data + t*weights->nb[2]);
++        int32_t * y = (int32_t *) ((char *) dst->data + t*dst->nb[1]);
++        for (int64_t i = 0; i < ids->ne[0]; ++i) {
++            y[i] = w[i] == 0 ? -1 : x[i];
++        }
++    }
++}
++
+ ggml_tensor * llm_build_context::llm_build_moe_ffn(
+         ggml_context * ctx,
+        llama_context & lctx,
+@@ -2121,6 +2162,15 @@ llm_expert_gating_func_type   gating_op,
+         cb(weights, "ffn_moe_weights_scaled", il);
+     }
+ 
++    if (lctx.cparams.min_experts > 0 && lctx.cparams.thresh_experts > 0 && !exp_probs_b) {
++        // Leave out the experts with the smallest weights: an index of -1 is skipped, and the weight becomes 0.
++        // The other weights stay as they are, which loses less than scaling them up.
++        weights = ggml_map_custom1(ctx, weights, llm_drop_weak_experts, 1, &lctx.cparams);
++        cb(weights, "ffn_moe_weights_kept", il);
++        selected_experts = ggml_map_custom2(ctx, selected_experts, weights, llm_drop_weak_expert_ids, 1, nullptr);
++        cb(selected_experts, "ffn_moe_topk_kept", il);
++    }
++
+     if (graph) {
+         ggml_build_forward_expand(graph, weights);
+     }
 diff --git a/src/llama-build-context.h b/src/llama-build-context.h
-index 4efbe2b..3fd0d1c 100644
+index 4efbe2b..51c7d3d 100644
 --- a/src/llama-build-context.h
 +++ b/src/llama-build-context.h
-@@ -664,7 +664,9 @@ struct llm_build_context {
+@@ -664,7 +664,10 @@ struct llm_build_context {
  
      static ggml_tensor * build_dspark_logits(llm_build_context & llm,
              ggml_tensor * base_logits, ggml_tensor * input_tokens,
 -            ggml_tensor ** draft_tokens = nullptr);
 +            ggml_tensor ** draft_tokens = nullptr,
 +            ggml_tensor * hidden = nullptr,
-+            ggml_tensor ** confidence = nullptr);
++            ggml_tensor ** confidence = nullptr,
++            bool use_short = false);
  
      static ggml_tensor * llm_build_moe_ffn(ggml_context * ctx, llama_context & lctx,
           ggml_tensor * cur,
 diff --git a/src/llama-context.h b/src/llama-context.h
-index 148542d..c17bf48 100644
+index 148542d..40dee31 100644
 --- a/src/llama-context.h
 +++ b/src/llama-context.h
-@@ -611,6 +611,8 @@ struct llama_context {
+@@ -609,8 +609,30 @@ struct llama_context {
+         bool dspark = false;
+         bool want_dspark_logits = false;
  
++        // The drafter's short list of tokens: the file's frequent ones, followed by slots for tokens of this conversation
++        struct short_list_state {
++            static constexpr int32_t n_slots = 4096;
++            struct ggml_context * ctx = nullptr;
++            ggml_backend_buffer_t buffer = nullptr;
++            struct ggml_tensor * output = nullptr;
++            struct ggml_tensor * markov_w2 = nullptr;
++            struct ggml_tensor * ids = nullptr;
++            std::vector<int32_t> row_of_token;  // -1: not on the list
++            int32_t n_fixed = 0;
++            int32_t next = 0;
++            bool failed = false;
++
++            ~short_list_state() {
++                if (buffer != nullptr) ggml_backend_buffer_free(buffer);
++                if (ctx != nullptr) ggml_free(ctx);
++            }
++        };
++        short_list_state short_list;
++
          std::vector<llama_token> draft_tokens;
          struct ggml_tensor * draft_tokens_tensor = nullptr;
 +        std::vector<float> draft_confidence;    // DSpark confidence head, before the sigmoid
@@ -848,8 +1118,40 @@ index b653cdd..663e835 100644
          for (uint32_t j = 0; j < n_tokens; ++j) {
              std::memcpy(lctx.dflash.target.kq_mask_data.data() + (size_t) j * (size_t) n_kv_total, row_f32.data(), (size_t) n_kv_total * sizeof(float));
          }
+diff --git a/src/llama-load-tensors.cpp b/src/llama-load-tensors.cpp
+index a4cdd8e..64abcea 100644
+--- a/src/llama-load-tensors.cpp
++++ b/src/llama-load-tensors.cpp
+@@ -3587,6 +3587,12 @@ bool create_tensors_helper::create_dflash_tensors(const LLM_TN & tn) {
+         model.dspark_markov_w2 = create_tensor(
+                 ctx_output, tn(LLM_TENSOR_DSPARK_MARKOV_W2, "weight"), {markov_rank, n_vocab},
+                 llama_model_loader::TENSOR_NOT_REQUIRED);
++        if (const ggml_tensor * short_meta = ml.get_tensor_meta("output_short.weight")) {
++            const int64_t n_short = short_meta->ne[1];
++            model.dspark_output_short    = create_tensor(ctx_output, "output_short.weight",    {n_embd, n_short}, 0);
++            model.dspark_markov_w2_short = create_tensor(ctx_output, "markov_w2_short.weight", {markov_rank, n_short}, 0);
++            model.dspark_short_ids       = create_tensor(ctx_output, "output_short.ids",       {1, n_short}, 0);
++        }
+         model.dspark_conf_proj = create_tensor(
+                 ctx_output, tn(LLM_TENSOR_DSPARK_CONF_PROJ, "weight"), {n_embd + markov_rank, 1},
+                 llama_model_loader::TENSOR_NOT_REQUIRED);
+diff --git a/src/llama-model.h b/src/llama-model.h
+index 6a9a114..1f7f13e 100644
+--- a/src/llama-model.h
++++ b/src/llama-model.h
+@@ -647,6 +647,10 @@ struct llama_model {
+     std::vector<struct ggml_tensor *> dflash_aux_hidden_norms;
+     struct ggml_tensor * dspark_markov_w1 = nullptr;
+     struct ggml_tensor * dspark_markov_w2 = nullptr;
++    // optional short list of frequent tokens for the drafter: its rows of the output layer and of markov_w2, and the token ids
++    struct ggml_tensor * dspark_output_short = nullptr;
++    struct ggml_tensor * dspark_markov_w2_short = nullptr;
++    struct ggml_tensor * dspark_short_ids = nullptr;
+     struct ggml_tensor * dspark_conf_proj = nullptr;
+     struct ggml_tensor * dspark_conf_proj_b = nullptr;
+ 
 diff --git a/src/llama-spec-features-dflash.cpp b/src/llama-spec-features-dflash.cpp
-index 461863e..975a364 100644
+index 461863e..b506581 100644
 --- a/src/llama-spec-features-dflash.cpp
 +++ b/src/llama-spec-features-dflash.cpp
 @@ -2,6 +2,7 @@
@@ -860,7 +1162,7 @@ index 461863e..975a364 100644
  #include <cstdlib>
  #include <cstring>
  #include <random>
-@@ -141,6 +142,24 @@ int32_t llama_model_dflash_target_mask_token_id(const struct llama_model * model
+@@ -141,6 +142,109 @@ int32_t llama_model_dflash_target_mask_token_id(const struct llama_model * model
      return (int32_t) model->vocab.token_mask();
  }
  
@@ -870,6 +1172,91 @@ index 461863e..975a364 100644
 +        return -1.0f;
 +    }
 +    return 1.0f / (1.0f + std::exp(-ctx->dflash.draft_confidence[(size_t) i]));
++}
++
++// Copies one row between tensors that keep 16 rows interleaved, 32 columns at a time: a float per row, then per block
++// 16 bytes with the scales and `words` groups of 16 times 4 bytes
++static void copy_r16_row(ggml_tensor * dst, int64_t to, const ggml_tensor * src, int64_t from, int words) {
++    const size_t row_size = ggml_row_size(src->type, src->ne[0]), block = 16 + 64*words;
++    char * d       = (char *) dst->data + to/16*16*row_size;
++    const char * s = (const char *) src->data + from/16*16*row_size;
++    to %= 16; from %= 16;
++    memcpy(d + 4*to, s + 4*from, 4);
++    d += 64; s += 64;
++    for (int64_t ib = 0; ib < src->ne[0]/32; ++ib, d += block, s += block) {
++        d[to] = s[from];
++        for (int w = 0; w < words; ++w) memcpy(d + 16 + 64*w + 4*to, s + 16 + 64*w + 4*from, 4);
++    }
++}
++
++static bool llama_dflash_init_short_list(struct llama_context & lctx) {
++    const auto & model = lctx.model;
++    auto & list = lctx.dflash.short_list;
++    if (list.ctx != nullptr || list.failed) {
++        return !list.failed;
++    }
++    list.failed = true;
++    const ggml_tensor * output = model.output_mtp, * markov_w2 = model.dspark_markov_w2;
++    if (model.dspark_output_short == nullptr || output == nullptr || output->extra != nullptr) {
++        return false;
++    }
++    for (const ggml_tensor * t : { output, markov_w2, (const ggml_tensor *) model.dspark_output_short, (const ggml_tensor *) model.dspark_markov_w2_short }) {
++        if (t->type != GGML_TYPE_IQ5_KS_R16 || t->buffer == nullptr || !ggml_backend_buffer_is_host(t->buffer)) {
++            return false;
++        }
++    }
++    const int64_t n_fixed = model.dspark_output_short->ne[1], n_rows = n_fixed + list.n_slots;
++    if (n_fixed % 16 != 0) {
++        return false;
++    }
++    ggml_init_params params = { 4*ggml_tensor_overhead(), nullptr, true };
++    list.ctx       = ggml_init(params);
++    list.output    = ggml_new_tensor_2d(list.ctx, output->type, output->ne[0], n_rows);
++    list.markov_w2 = ggml_new_tensor_2d(list.ctx, markov_w2->type, markov_w2->ne[0], n_rows);
++    list.ids       = ggml_new_tensor_2d(list.ctx, GGML_TYPE_I32, 1, n_rows);
++    ggml_set_name(list.output, "short_list_output");
++    ggml_set_name(list.markov_w2, "short_list_markov_w2");
++    ggml_set_name(list.ids, "short_list_ids");
++    list.buffer = ggml_backend_alloc_ctx_tensors_from_buft(list.ctx, ggml_backend_cpu_buffer_type());
++    if (list.buffer == nullptr) {
++        return false;
++    }
++    ggml_backend_buffer_set_usage(list.buffer, GGML_BACKEND_BUFFER_USAGE_WEIGHTS);
++    ggml_backend_buffer_clear(list.buffer, 0);  // free slots score 0
++    memcpy(list.output->data,    model.dspark_output_short->data,    ggml_nbytes(model.dspark_output_short));
++    memcpy(list.markov_w2->data, model.dspark_markov_w2_short->data, ggml_nbytes(model.dspark_markov_w2_short));
++    memcpy(list.ids->data,       model.dspark_short_ids->data,       ggml_nbytes(model.dspark_short_ids));
++    list.row_of_token.assign((size_t) output->ne[1], -1);
++    const int32_t * ids = (const int32_t *) list.ids->data;
++    for (int32_t i = 0; i < n_fixed; ++i) {
++        list.row_of_token[(size_t) ids[i]] = i;
++    }
++    list.n_fixed = (int32_t) n_fixed;
++    list.failed  = false;
++    return true;
++}
++
++void llama_dflash_note_tokens(struct llama_context * ctx, const llama_token * tokens, size_t n_tokens) {
++    if (ctx == nullptr || n_tokens == 0 || !llama_dflash_init_short_list(*ctx)) {
++        return;
++    }
++    auto & list = ctx->dflash.short_list;
++    int32_t * ids = (int32_t *) list.ids->data;
++    for (size_t i = 0; i < n_tokens; ++i) {
++        const llama_token token = tokens[i];
++        if (token < 0 || (size_t) token >= list.row_of_token.size() || list.row_of_token[(size_t) token] >= 0) {
++            continue;
++        }
++        const int32_t row = list.n_fixed + list.next % list.n_slots;    // the oldest makes room
++        if (list.next >= list.n_slots) {
++            list.row_of_token[(size_t) ids[row]] = -1;
++        }
++        copy_r16_row(list.output,    row, ctx->model.output_mtp,       token, 5);
++        copy_r16_row(list.markov_w2, row, ctx->model.dspark_markov_w2, token, 5);
++        ids[row] = token;
++        list.row_of_token[(size_t) token] = row;
++        list.next++;
++    }
 +}
 +
 +int32_t llama_dflash_tail_slot(const struct llama_context & ctx, int32_t n_tokens) {
@@ -886,15 +1273,18 @@ index 461863e..975a364 100644
      return model != nullptr &&
          model->dspark_markov_w1 != nullptr &&
 diff --git a/src/llama-spec-features-dflash.h b/src/llama-spec-features-dflash.h
-index c28a3e4..f79c80b 100644
+index c28a3e4..eb21976 100644
 --- a/src/llama-spec-features-dflash.h
 +++ b/src/llama-spec-features-dflash.h
-@@ -99,6 +99,12 @@ int32_t llama_model_dflash_target_layer_ids(const struct llama_model * model, in
+@@ -99,6 +99,15 @@ int32_t llama_model_dflash_target_layer_ids(const struct llama_model * model, in
  int32_t llama_model_dflash_target_mask_token_id(const struct llama_model * model);
  bool llama_model_dflash_has_dspark_head(const struct llama_model * model);
  
 +// Probability that the target accepts draft token i once it accepted the tokens before it. Negative without a confidence head.
 +float llama_get_dflash_draft_confidence_ith(struct llama_context * ctx, int32_t i);
++
++// Lets the drafter also propose these tokens when it works with a short list of frequent ones
++void llama_dflash_note_tokens(struct llama_context * ctx, const llama_token * tokens, size_t n_tokens);
 +
 +// First cache slot for the keys and values of the draft tokens themselves
 +int32_t llama_dflash_tail_slot(const struct llama_context & ctx, int32_t n_tokens);
@@ -903,10 +1293,10 @@ index c28a3e4..f79c80b 100644
      LLAMA_DFLASH_IO_MODE_INVALID = 0,
      LLAMA_DFLASH_IO_MODE_SHARED,
 diff --git a/src/llama.cpp b/src/llama.cpp
-index fefe293..6716264 100644
+index fefe293..920af29 100644
 --- a/src/llama.cpp
 +++ b/src/llama.cpp
-@@ -651,6 +651,11 @@ static uint64_t llama_ubatch_seq_fingerprint(const llama_batch & b, const llm_ar
+@@ -651,9 +651,16 @@ static uint64_t llama_ubatch_seq_fingerprint(const llama_batch & b, const llm_ar
  static inline uint64_t model_state_hash(const llama_context & lctx) {
      uint64_t h = 1469598103934665603ull;
      auto mix = [&h](uint64_t v) { h ^= v; h *= 1099511628211ull; };
@@ -918,7 +1308,20 @@ index fefe293..6716264 100644
      if (lctx.model.arch == LLM_ARCH_INKLING2_LOOP || lctx.model.arch == LLM_ARCH_LFM2) {
          const auto & ckpt = lctx.kv_self.ckpt;
          mix(lctx.dflash.capture != nullptr);
-@@ -9297,6 +9302,16 @@ static int llama_decode_internal(
++        mix(lctx.dflash.want_dspark_logits);
++        mix(lctx.dflash.short_list.ids != nullptr);
+         mix((uint32_t) ckpt.conv_offset);
+         if (ckpt.conv_offset >= 0) {
+             mix(ckpt.conv_slot);
+@@ -4956,6 +4963,7 @@ static std::pair<std::vector<double>, double> get_layer_sizes(const llama_model_
+                 (name == "fc.weight" || name == "enc.output_norm.weight")) ||
+                 name.rfind("dflash_aux_hidden_norm.", 0) == 0 ||
+                 name == "markov_w1.weight" || name == "markov_w2.weight" ||
++                name == "output_short.weight" || name == "markov_w2_short.weight" || name == "output_short.ids" ||
+                 name == "conf_proj.weight" || name == "conf_proj.bias") {
+             output_misc_size += size;
+             continue;
+@@ -9297,6 +9305,16 @@ static int llama_decode_internal(
                      (size_t) n_tokens_argmax * sizeof(int32_t));
              }
          }
@@ -935,7 +1338,7 @@ index fefe293..6716264 100644
  
          if (lctx.model.arch == LLM_ARCH_DFLASH2 && lctx.dflash.draft_lattice_tensor != nullptr &&
                  lctx.dflash.draft_lattice_ids_tensor != nullptr) {
-@@ -11857,10 +11872,13 @@ enum llama_rope_type llama_rope_type(const struct llama_model * model) {
+@@ -11857,10 +11875,13 @@ enum llama_rope_type llama_rope_type(const struct llama_model * model) {
          case LLM_ARCH_MISTRAL3:
          case LLM_ARCH_GLM_DSA:
          case LLM_ARCH_MISTRAL4:

@@ -4,31 +4,56 @@ Goal: 50 tokens per second on the CPU of our cloud containers without giving up 
 what stops it. Machine: 4 cores of a Xeon at 2.1 GHz with AVX-512, VNNI, BF16 and AMX, 15 GB of memory. Reading memory
 tops out at about 60 GB/s. All numbers are from 2026-12-23, one container, 4 threads, in tokens per second.
 
+The custom engine (`../custom-engine/`, on its own branch until merged) has since passed this setup (42 without drafting at a KL of 0.035, measured there).
+What was learned here goes into that engine.
+
 ## Best so far
 
-ik_llama.cpp with `ik-minicpm5.patch`, a 4.25-bit file, and openbmb's DSpark drafter. 120 new tokens, temperature 0:
+ik_llama.cpp with `ik-minicpm5.patch`, a 4.25-bit file, and openbmb's DSpark drafter with a short word list.
 
-| Setup | Code | Thinking | Story | Chat | File edit | Reading |
-|---|---|---|---|---|---|---|
-| no drafting | 31.8 | 31.2 | 29.4 | 31.6 | 30.1 | 207 |
-| drafts of 3 tokens | 35.8 | 47.3 | 27.2 | 27.4 | 49.1 | 207 |
-| the same, stopping where the drafter is unsure | 38.7 | 46.2 | 29.6 | 30.2 | 46.5 | 198 |
-| for comparison: stock llama.cpp b13656, official Q4_K_M, DSpark, drafts of 3 | 10.1 | 13.8 | 9.1 | 10.4 | 14.1 | |
+Short conversations, 160 new tokens, temperature 0. Two rounds in turns, both values are shown (`tools/try.sh`):
 
-Drafting does not change the answers: at temperature 0 the texts of all runs are identical, letter for letter, to the one
-without drafting. Runs differ by up to 10%, so small gaps mean nothing.
+| Setup | Code | Thinking | Story | Chat | File edit |
+|---|---|---|---|---|---|
+| no drafting | 27 to 28 | 29 to 30 | 28 to 29 | 29 | 29 to 30 |
+| drafts of 3 tokens | 35 to 36 | 32 to 42 | 23 to 26 | 29 to 30 | 50 to 54 |
+| **up to 4, stopping where the drafter is unsure** | 35 to 37 | 47 to 48 | 28 to 31 | 26 to 35 | 50 to 60 |
+| up to 7, stopping where the drafter is unsure | 32 to 35 | 45 to 48 | 25 to 32 | 31 | 63 |
+| for comparison: stock llama.cpp b13656, official Q4_K_M, DSpark, drafts of 3 | 10 | 14 | 9 | 10 | 14 |
 
-The row with the stop rule comes from answers of 160 tokens, the others from 120.
+Reading a prompt of about 450 tokens runs at 179 to 251.
 
-Long conversations, without drafting (`tools/longrun.sh`), answering / reading:
+Inside recorded coding-agent conversations (four cut from SWE-smith trajectories, up to 200 new tokens, `tools/agentrun.sh`):
 
-| Tokens of context | ik's attention, F16 cache | matrix units, BF16 cache |
-|---|---|---|
-| 454 | 31.7 / 209 | 30.9 / 198 |
-| 1,748 | 27.0 / 158 | 29.0 / 217 |
-| 3,290 | 25.1 / 113 | 29.3 / 193 |
-| 6,815 | 20.5 / 76 | 24.2 / 162 |
-| 10,726 | 16.5 / 50 | 23.3 / 120 |
+| Setup | 2,497 tokens | 4,603 | 5,396 | 7,341 |
+|---|---|---|---|---|
+| no drafting | 31.0 | 24.6 | 26.4 | 23.0 |
+| drafts of 3, four runs between 16:21 and 17:11 | 28 to 37 | 26 to 39 | 19 to 22 | 23 to 28 |
+| up to 4, stopping where the drafter is unsure | 30.5 | 30.1 | 24.4 | 28.3 |
+| prompt lookup (`suffix`) in front of drafts of 3 | 30.2 | 26.2 | 18.4 | 29.6 |
+| prompt lookup (`ngram-mod`) in front of drafts of 3 | 30.4 | 31.8 | 19.5 | 24.2 |
+
+Reading runs at 132 to 229 there. Drafting helps much less than in short conversations: 356 of 633 guesses were accepted, and checking
+several tokens costs more when the context is long. In the third conversation it is slower than no drafting.
+
+Growing context, without drafting (`tools/longrun.sh`), answering / reading:
+
+| Tokens of context | ik's attention, F16 cache | matrix units, BF16 cache | the same, final version, at a slower moment |
+|---|---|---|---|
+| 454 | 31.7 / 209 | 30.9 / 198 | 27.5 / 206 |
+| 1,748 | 27.0 / 158 | 29.0 / 217 | 27.4 / 190 |
+| 3,290 | 25.1 / 113 | 29.3 / 193 | 27.9 / 159 |
+| 6,815 | 20.5 / 76 | 24.2 / 162 | 22.6 / 146 |
+| 10,726 | 16.5 / 50 | 23.3 / 120 | 21.5 / 118 |
+
+Memory gave 47 to 52 GB/s during the last column, against about 60 in the best moments.
+
+**The same answers?** In the short conversations every run with drafting gave the same text as without, letter for letter. In
+the agent conversations two of the four texts differed in some runs. Drafting itself never accepts a token the model
+would not pick, but reading 4 tokens at once rounds slightly differently from reading one, which can flip a near tie.
+
+**The machine is shared and noisy.** The same setup can be up to 1.7 times slower a few minutes later. Compare only runs
+taken in turns, and more than once.
 
 ## Quality
 
@@ -37,9 +62,13 @@ Distance from the full-precision model, 18 chunks of 512 tokens from War and Pea
 | File | Mean KL divergence | Same top token | Perplexity ratio |
 |---|---|---|---|
 | official Q4_K_M | 0.0441 | 90.9% | 1.033 |
-| **our 4.25-bit file (IQ4_KS_R16 and IQ5_KS_R16)** | 0.0664 | 88.5% | 1.047 |
 | the fast llama.cpp file | 0.0790 | 87.0% | 1.038 |
-| the same, BF16 cache and matrix units | 0.0668 | 88.1% | 1.047 |
+| **our 4.25-bit file (IQ4_KS_R16 and IQ5_KS_R16)** | 0.0664 | 88.5% | 1.047 |
+| the same, BF16 cache and matrix units, first version | 0.0668 | 88.1% | 1.047 |
+| **the same, final version (the setup above)** | 0.0672 | 88.4% | |
+| 4.25-bit file, leaving out up to 5% of the expert weight | 0.0688 | 88.4% | 1.043 |
+| 4.25-bit file, up to 7% | 0.0736 | 87.8% | 1.046 |
+| 4.25-bit file, up to 10% (test version) | 0.0808 | | |
 | 4.25-bit file, 14 of 16 experts per token | 0.0728 | 87.8% | |
 | 4.25-bit file, 12 of 16 experts per token | 0.1025 | 85.8% | 1.077 |
 
@@ -62,6 +91,29 @@ chunks, where ours stood at the same value), so they are not used.
 5. **Attention on the matrix units (AMX).** This model has 16 query heads per key and value head, and one AMX tile product
    compares exactly 16 heads with 16 earlier tokens. `iqk_flash_attn_amx.cpp` does that when the cache is in BF16
    (`-ctk bf16 -ctv bf16`), the number format the model was published in. Before, ik handled each head on its own.
+   It fetches the next piece of the cache from four places ahead of time. One query over 10,752 tokens takes 7.7 ms
+   for all layers, four take 15.4 ms (`kernel-tests/attn.cpp`).
+6. **A short word list for the drafter.** Most of a draft's time went into scoring all 130,560 tokens. The drafter now
+   scores the 32,768 most used ones plus up to 4,096 that appeared in the conversation. A draft of 3 tokens takes 8.9 ms
+   instead of 13.3. The model still picks from everything, so this can only cost accepted drafts, not quality.
+7. **Several tokens at once.** With 5 to 8 tokens per step the kernel uses one group with reading ahead. 8 tokens take
+   92 ms instead of 107.
+8. **The server hands the prompt to the drafter.** ik passed an empty prompt to DSpark because it treats every such drafter
+   as one for images. Without the prompt the list from point 6 misses names from the conversation (86 of 98
+   accepted on the file edit instead of 89 of 89), and prompt lookup in front of the drafter finds nothing.
+9. **Prompt lookup and DSpark together.** `--spec-type` can chain a lookup stage (`suffix`, `ngram-mod`) with DSpark, and the
+   drafter catches up on tokens the other stage produced. In the agent conversations it saved about one step in eight.
+10. **Leaving out the weakest experts.** `-ser 8,0.05` sorts a token's 16 expert weights and drops the smallest while they
+    add up to less than 5% of the sum, keeping at least 8. ik had this option but it did nothing. See below.
+
+How many tokens the short list covers, counted on answers it was not built from. Alone / with the tokens of the conversation:
+
+| Tokens in the list | Thinking | Coding agent | Chat |
+|---|---|---|---|
+| 16,384 | 98.9% / 99.7% | 97.3% / 99.8% | 92.6% / 95.9% |
+| **32,768** | 99.8% / 99.9% | 99.2% / 99.9% | 97.1% / 98.3% |
+
+The counts come from OpenThoughts-114k, SWE-smith trajectories and UltraChat 200k (`tools/count_tokens.py`).
 
 ## How to run it
 
@@ -72,16 +124,15 @@ cmake -B build -DGGML_NATIVE=ON -DBUILD_SHARED_LIBS=OFF -DLLAMA_CURL=OFF -DLLAMA
 cmake --build build -j 4 --target llama-server llama-quantize llama-perplexity
 ```
 
-Files, both from openbmb's full-precision (BF16) GGUFs. `imatrix.dat` is openbmb's importance matrix, converted with
-`tools/imatrix_to_dat.py`, because ik cannot read the GGUF form:
+The model file and the drafter are too big for the repository. `REBUILD.md` lists where the inputs come from, the commands and the
+checksums. The importance matrix is bartowski's (the first version of this page wrongly called it openbmb's). Then:
 
 ```
-llama-quantize --imatrix imatrix.dat --custom-q "attn_k\.weight=iq5_ks_r16,attn_v\.weight=iq5_ks_r16,_shexp\.weight=iq5_ks_r16,^output\.weight=iq5_ks_r16,token_embd\.weight=q4_0" MiniCPM5-BF16.gguf ik-iq4ks.gguf IQ4_KS_R16 4
-llama-quantize --custom-q "markov_w1=f16,fc\.weight=q8_k_r16,conf_proj=f32" DSpark-BF16.gguf ds-iq5.gguf IQ5_KS_R16 4
-GLIBC_TUNABLES=glibc.malloc.hugetlb=1 llama-server -m ik-iq4ks.gguf -t 4 -c 16384 -ctk bf16 -ctv bf16 -np 1 --jinja -thp -md ds-iq5.gguf -cd 1024 --spec-type dspark:n_max=3,p_min=0.5
+GLIBC_TUNABLES=glibc.malloc.hugetlb=1 llama-server -m ik-iq4ks.gguf -t 4 -c 16384 -ctk bf16 -ctv bf16 -np 1 --jinja -thp -md ds-iq5-s32768.gguf -cd 1024 --spec-type dspark:n_max=4,p_min=0.45
 ```
 
-`-cd 1024` limits how far back the drafter looks. openbmb advises `--min-p 0` for this model, since the default of 0.05
+For file edits `n_max=7` is best, inside
+agent conversations `n_max=3,p_min=0`. `-cd 1024` limits how far back the drafter looks. openbmb advises `--min-p 0` for this model, since the default of 0.05
 can lead to endless repetition.
 
 ## Other engines
@@ -100,16 +151,42 @@ SGLang loads the weights twice, and the full model did not fit in 15 GB. The num
 
 ## What limits the speed
 
-One token reads about 1.37 GB: experts 718 MB, attention projections 376 MB, output layer 175 MB, the rest 100 MB.
-At 60 GB/s that is 23 ms, so about 43 tokens per second is the most this file can do without drafting. We are at 32 ms.
-Checking a drafted token costs 9 to 13 ms more, because it needs mostly different experts. A draft costs about 13 ms.
+Memory bandwidth. One token reads about 1.37 GB: experts 718 MB, attention projections 376 MB, output layer 175 MB, the rest
+100 MB. At 60 GB/s that is 23 ms, so about 43 tokens per second is the most this file can do without drafting. The best
+measured is about 31 ms per token.
+
+Drafting goes past that only where many guesses are right, because each guessed token needs mostly different experts: checking
+one costs 9 to 13 ms more, and a draft costs about 9 ms. A step with 4 tokens inside an agent conversation takes 75 ms: experts 36,
+attention 12, projections 10, threads waiting for each other 7, output layer 4, the rest 6.
+
+## Leaving out the weakest experts
+
+Every token uses 16 of 160 experts, each with a weight. Dropping the smallest while they add up to less than 5% of the sum
+leaves 14.8 on average and costs very little quality: KL 0.0688 instead of 0.0672. It is off unless `-ser 8,0.05` is given.
+
+| Measured in turns | without | with 5% |
+|---|---|---|
+| answering, `llama-bench`, three pairs | 27.4, 27.5, 27.0 | 28.5, 29.2, 26.4 |
+| reading the four agent conversations, mean of two rounds | 154 | 172 |
+| answering in them with drafts of 3, mean of two rounds | 25.0 | 26.7 |
+
+Reading gains about 12%. Answering gains a few percent, which is close to the noise, and the last row compares different answers,
+because leaving out experts changes the text. For more than 5% the quality loss grows faster than the gain.
+
+## Tried, no gain
+
+- Skipping parts of the attention cache that get almost no weight: only 3% of the blocks qualify.
+- Rescaling the remaining expert weights after leaving some out: a larger loss than leaving them alone (0.0696 instead of 0.0684).
+- Dropping experts below a fifth of the largest weight: 13.6 of 16 stay, but the KL is 0.162.
+- Adding up in floating point instead of integers inside the kernel: only 5 to 10% faster in the kernel test, not used.
 
 ## Files
 
-- `tools/`: `try.sh` and `ask.py` (five prompts), `longrun.sh` and `long.py` (growing context), `kl.sh` (quality), `conf.py` (is the
-  drafter's certainty right), `opsum.py` (time per operation, needs `IK_PRINT_TIMING` 1 in `ggml.c`), and the scripts for the other engines.
+- `tools/`: `try.sh` and `ask.py` (five prompts), `agentrun.sh` and `agent.py` (recorded agent conversations), `longrun.sh` and `long.py`
+  (growing context), `kl.sh` (quality), `conf.py` (is the drafter's certainty right), `opsum.py` (time per operation, needs
+  `IK_PRINT_TIMING` 1 in `ggml.c`), `count_tokens.py`, `short_list.py`, `cut_conversations.py`, and the scripts for the other engines.
   Paths point to the container's work folder.
-- `kernel-tests/`: `stream.cpp` tries kernel variants on weights that are not in cache, `pieces.cpp` and `kern.cpp` by size of the
-  piece, `memory_read.c` measures plain reading. Testing on small pieces read again and again flatters a kernel: they stay
-  in the 260 MB cache of these machines.
-- `results/`: `ask.jsonl` and `long.jsonl`, one line per run.
+- `kernel-tests/`: `stream.cpp` and `stream2.cpp` try kernel variants on weights that are not in cache, `attn.cpp` measures the attention
+  kernel and its error, `pieces.cpp` and `kern.cpp` by size of the piece, `memory_read.c` measures plain reading. Testing on small pieces
+  read again and again flatters a kernel: they stay in the 260 MB cache of these machines.
+- `results/`: `ask.jsonl`, `agent.jsonl` and `long.jsonl`, one line per run, without the texts.
