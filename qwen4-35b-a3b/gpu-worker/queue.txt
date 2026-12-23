@@ -2,6 +2,5 @@
 90 ninfer-all/run.py tensor-none tensor-mtp3 tensor-dflash6 layers-none layers-mtp3 tensor-parallel tensor-parallel-mtp3 layers-parallel --repeats 3
 15 ninfer-all/attach_dflash2.py
 60 ninfer-all/run.py iq3-copies-none iq3-copies-mtp3 iq3-copies-dflash6 iq3-copies-parallel iq3-copies-parallel-mtp3 --repeats 3
-12 ninfer-all/attach_dflash2.py
-120 ninfer-all/run.py iq3-tensor-none iq3-tensor-dflash6 iq3-tensor-mtp3 iq3-tensor-parallel iq3-copies-none iq3-copies-parallel iq3-copies-mtp3 iq3-copies-parallel-mtp3 iq3-tensor-parallel-mtp3 iq3-layers-none iq3-layers-mtp3 iq3-layers-parallel iq3-tensor-dflash7 iq3-tensor-dflash-careful iq3-tensor-mtp-adaptive --repeats 3
-70 exllamav3/run.py --clean --quant 3.17bpw_h4_ng8
+25 context-limits/run.py
+stop
