@@ -6,16 +6,22 @@ Two layers check every commit:
 1. Patterns: emails, phone numbers, keys, tokens, private hostnames, home folders,
    the commit author, and the commit message. Anything found blocks the commit.
 2. Claude reads the change and looks for what patterns cannot see, such as a real
-   name. If Claude Code is signed in here, the hook starts it. If not (cloud
-   sessions), the hook writes a review request and blocks until a subagent has
-   recorded a verdict for exactly this change and message.
+   name. It gets every added line, split into parts if there are many. If Claude
+   Code is signed in here, the hook starts it. If not (cloud sessions), the hook
+   writes a review request per part and blocks until a subagent has recorded a
+   verdict for each, for exactly this change and message.
+
+Git knows nothing about pull requests, so check their text with the third command
+below before you publish it.
 
 Matched values are never printed, because CI logs of this repository are public.
 
 Usage (the git hooks call the first two):
   privacy_check.py commit-msg <message-file>
   privacy_check.py pre-push                 (reads git's ref list on stdin)
+  privacy_check.py pull-request <file>      (both layers, for a title and description)
   privacy_check.py scan-history [<rev>...]  (patterns only, used by CI)
+  privacy_check.py scan-event <file>        (patterns only, used by CI on a pull request)
   privacy_check.py verdict <key> clean
   privacy_check.py verdict <key> blocked "<what and where, without the value>"
 """
@@ -28,6 +34,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
@@ -41,9 +48,12 @@ DIFF = ["git", "-c", "core.quotePath=false", "diff", "--text", "--unified=0", "-
         "--full-index", "--no-color", "--no-ext-diff", "--no-textconv",
         "--diff-algorithm=myers", "--src-prefix=a/", "--dst-prefix=b/"]
 CLAUDE_TIMEOUT_SECONDS = 240
-# A file with more added text than this is shown to Claude as a sample.
-FULL_TEXT_LIMIT = 60_000
-SAMPLE_LINES = 200
+# Claude reads a change in parts of about this many characters, each in a fresh context.
+PART_CHARACTERS = 150_000
+# Claude's file reader cuts off very long lines, so they are wrapped.
+LINE_CHARACTERS = 1_000
+# Nobody can read this, for example an image inside a notebook.
+ENCODED_DATA = re.compile(r"[\w+/=-]{1000,}", re.ASCII)
 
 
 class Finding(NamedTuple):
@@ -249,30 +259,55 @@ Report where each problem is and what kind it is, but never repeat the private v
 """
 
 
-def review_material(diff, message):
+def wrapped(text):
+    """Cut a long line into pieces, at a space where there is one."""
+    while len(text) > LINE_CHARACTERS:
+        cut = text.rfind(" ", LINE_CHARACTERS // 2, LINE_CHARACTERS) + 1 or LINE_CHARACTERS
+        yield text[:cut]
+        text = text[cut:]
+    yield text
+
+
+def file_text(path, lines, notes):
+    """The added lines of one file as Claude gets to see them."""
+    if any("\0" in text for _, text in lines) or sum(text.count("\ufffd") for _, text in lines) > 20:
+        notes.append(f"{path} is a binary file. Only patterns were checked inside it.")
+        return ["(binary)"]
+    shown, encoded = [], []
+    for number, text in lines:
+        readable = ENCODED_DATA.sub(lambda match: f"({len(match.group())} characters of encoded data)", text)
+        if readable != text:
+            encoded.append(str(number))
+        shown += [f"{number}: {piece}" for piece in wrapped(readable)]
+    if encoded:
+        notes.append(f"{path} has encoded data, left out here, at line {', '.join(encoded[:20])}"
+                     f"{' and more' if len(encoded) > 20 else ''}. Only patterns were checked inside it.")
+    return shown
+
+
+def review_parts(diff, message):
+    """The whole change as one or more texts for Claude. How it is split depends only on the diff."""
     files, notes, addresses = {}, [], []
     for path, line, text in added_lines(diff):
         lines = files.setdefault(path, [])
         if line:
-            lines.append(f"{line}: {text}")
+            lines.append((line, text))
             if len(addresses) < 20 and public_addresses(text):
                 addresses.append(f"{path}:{line}")
-    parts = [f"--- commit message\n{message.strip()}"]
+    parts, size = [[]], 0
     for path, lines in files.items():
-        body = "\n".join(lines)
-        if "\0" in body or body.count("\ufffd") > 20:
-            notes.append(f"{path} is a binary file. Only patterns were checked inside it.")
-            body = "(binary)"
-        elif len(body) > FULL_TEXT_LIMIT:
-            step = max(1, len(lines) // SAMPLE_LINES)
-            sample = lines[:50] + lines[50:-50:step] + lines[-50:]
-            notes.append(f"{path} is large. {len(sample)} of its {len(lines)} added lines are shown, "
-                         "cut at 300 characters. Patterns checked all of it.")
-            body = "\n".join(entry[:300] for entry in sample)
-        parts.append(f"--- {path}\n{body}")
+        parts[-1].append(f"--- {path}")
+        for entry in file_text(path, lines, notes):
+            if size and size + len(entry) > PART_CHARACTERS:
+                parts.append([f"--- {path} (continued)"])
+                size = 0
+            parts[-1].append(entry)
+            size += len(entry) + 1
     if addresses:
         notes.append("Possible public IP addresses, or version numbers, at: " + ", ".join(addresses))
-    return "\n".join(["=== CHANGE ===", *(f"NOTE: {note}" for note in notes), *parts]) + "\n"
+    notes = [f"NOTE: {note}" for note in notes]
+    parts[0] = [f"--- commit message\n{message.strip()}", *parts[0]]
+    return ["\n".join(["=== CHANGE ===", *notes, *part, "=== END ==="]) + "\n" for part in parts]
 
 
 def ask_claude(material):
@@ -302,34 +337,42 @@ def state_dir():
     return path
 
 
-def review(diff, message, label=""):
-    """Return (problems, request): what the review found, or how to get one if it is still missing."""
-    key = change_key(diff, message)
+def review(key, parts, diff=b"", label=""):
+    """Return (problems, requests): what the review found, and how to get the parts of it that are missing."""
     folder = state_dir() / key
-    verdict_file = folder / "verdict"
-    if verdict_file.exists():
-        verdict = verdict_file.read_text().strip()
-        return ([] if verdict == "clean" else [Finding(f"{label}Claude's review", verdict)]), None
-
-    material = review_material(diff, message)
-    problems = ask_claude(material)
     folder.mkdir(exist_ok=True)
-    if problems is not None:
-        verdict_file.write_text("; ".join(problems) or "clean")
-        return [Finding(f"{label}Claude's review", problem) for problem in problems], None
+    names = {f"{number}of{len(parts)}": part for number, part in enumerate(parts, 1)}
+    missing = [name for name in names if not (folder / f"verdict-{name}").exists()]
+    with ThreadPoolExecutor(4) as pool:
+        for name, problems in zip(missing, pool.map(ask_claude, [names[name] for name in missing])):
+            if problems is not None:
+                (folder / f"verdict-{name}").write_text("; ".join(problems) or "clean")
 
-    (folder / "change.patch").write_bytes(diff)
-    script = Path(__file__).resolve()
-    (folder / "request.md").write_text(
-        f"{REVIEW_RULES}\n"
-        f"Read this whole file, in parts if it is long. The complete diff is in {folder / 'change.patch'};\n"
-        "use it to look closer at large files. Open binary files that you can view, such as images, and\n"
-        "treat one you cannot read as a problem unless its origin makes it clearly harmless.\n"
-        "Do not edit anything. Finish by running exactly one of these from the repository:\n\n"
-        f"  python3 {script} verdict {key} clean\n"
-        f"  python3 {script} verdict {key} blocked \"<what and where, without the value>\"\n\n"
-        f"{material}")
-    return [], folder / "request.md"
+    found, requests = [], []
+    for name, part in names.items():
+        verdict_file, request = folder / f"verdict-{name}", folder / f"request-{name}.md"
+        if verdict_file.exists():
+            verdict = verdict_file.read_text().strip()
+            found += [] if verdict == "clean" else [Finding(f"{label}Claude's review", verdict)]
+            continue
+        (folder / "change.patch").write_bytes(diff)
+        script = Path(__file__).resolve()
+        request.write_text(
+            f"{REVIEW_RULES}\n"
+            f"This is part {name.replace('of', ' of ')}. Read this whole file, down to the line \"=== END ===\", in pieces if it is\n"
+            "long. Do not search or sample it instead: nobody else reads this part. The complete diff is in\n"
+            f"{folder / 'change.patch'}. Open binary files and encoded data that you can view, such as\n"
+            "images, and treat one you cannot read as a problem unless its origin makes it clearly harmless.\n"
+            "Do not edit anything. Finish by running exactly one of these from the repository:\n\n"
+            f"  python3 {script} verdict {key}-{name} clean\n"
+            f"  python3 {script} verdict {key}-{name} blocked \"<what and where, without the value>\"\n\n"
+            f"{part}")
+        requests.append(request)
+    return found, requests
+
+
+def review_commit(diff, message, label=""):
+    return review(change_key(diff, message), review_parts(diff, message), diff, label)
 
 
 # --- Commands ---------------------------------------------------------------
@@ -347,7 +390,7 @@ def report(problems, requests):
         print("\nPRIVACY CHECK: patterns found nothing, but Claude has not read this change yet, and the\n"
               "claude command is not signed in here. Start a fresh subagent for each file below with the\n"
               "prompt \"Read <file> and do what it says\". Do not record the verdict yourself.\n"
-              "Then run the same git command again.", file=sys.stderr)
+              "Then run the same command again.", file=sys.stderr)
         for request in requests:
             print(f"  {request}", file=sys.stderr)
     return 1 if problems or requests else 0
@@ -365,11 +408,11 @@ def commit_msg(message_file):
     problems = check_identity(identity(git("var", "GIT_AUTHOR_IDENT")), identity(git("var", "GIT_COMMITTER_IDENT")))
     problems += check_patterns(diff, message)
     is_merge = Path(git("rev-parse", "--git-path", "MERGE_HEAD").strip()).exists()
-    request = None
+    requests = []
     # A merge only joins commits that were each reviewed already, so patterns are enough for it.
     if not problems and not is_merge:
-        problems, request = review(diff, message)
-    return report(problems, [request] if request else [])
+        problems, requests = review_commit(diff, message)
+    return report(problems, requests)
 
 
 def check_commits(revisions, with_review):
@@ -383,8 +426,8 @@ def check_commits(revisions, with_review):
         found = check_identity((author, author_email), (committer, committer_email), label)
         found += check_patterns(diff, message, label)
         if with_review and not found and len(parents) < 2:
-            found, request = review(diff, message, label)
-            requests += [request] if request else []
+            found, missing = review_commit(diff, message, label)
+            requests += missing
         problems += found
     return report(problems, requests)
 
@@ -404,15 +447,42 @@ def pre_push():
     return check_commits([*new, "--not", "--remotes"], with_review=True)
 
 
+def scan_lines(text, name):
+    allowed, terms = allowed_values(), private_terms()
+    return [finding for number, line in enumerate(text.splitlines(), 1)
+            for finding in scan_text(line, f"{name}, line {number}", allowed, terms)]
+
+
+def pull_request(file):
+    text = Path(file).read_text()
+    name = "pull request title and description"
+    problems, requests = scan_lines(text, name), []
+    if not problems:
+        key = hashlib.sha256(f"{name}\0{text}".encode()).hexdigest()[:20]
+        problems, requests = review(key, [f"=== CHANGE ===\n--- {name}\n{text}\n=== END ===\n"])
+    if not report(problems, requests):
+        print("Clean. Publish exactly this text.")
+        return 0
+    return 1
+
+
+def scan_event(file):
+    """Check the pull request in GitHub's event file. Its text never becomes part of the public log."""
+    pull = json.loads(Path(file).read_text())["pull_request"]
+    return report(scan_lines(pull["title"], "pull request title")
+                  + scan_lines(pull["body"] or "", "pull request description"), [])
+
+
 def verdict(key, result, reason=""):
-    folder = state_dir() / key
-    if not re.fullmatch(r"[0-9a-f]{20}", key) or not folder.is_dir():
+    match = re.fullmatch(r"([0-9a-f]{20})-(\d+of\d+)", key)
+    folder = state_dir() / match[1] if match else None
+    if not match or not (folder / f"request-{match[2]}.md").exists():
         sys.exit("No review request has this key.")
     if result == "blocked" and not reason:
         sys.exit("Say what is wrong and where, without the private value.")
     if result not in ("clean", "blocked"):
         sys.exit("The verdict is either clean or blocked.")
-    (folder / "verdict").write_text("clean" if result == "clean" else reason)
+    (folder / f"verdict-{match[2]}").write_text("clean" if result == "clean" else reason)
     print(f"Recorded: {result}")
     return 0
 
@@ -423,6 +493,10 @@ def main(args):
             return commit_msg(message_file)
         case ["pre-push"]:
             return pre_push()
+        case ["pull-request", file]:
+            return pull_request(file)
+        case ["scan-event", file]:
+            return scan_event(file)
         case ["scan-history", *revisions]:
             return check_commits(revisions or ["HEAD"], with_review=False)
         case ["verdict", key, result, *reason]:

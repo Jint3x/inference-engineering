@@ -70,7 +70,15 @@ class PrivacyCheck(unittest.TestCase):
         return self.run_in_repo("git", "commit", "-m", message, *extra, **env)
 
     def request_key(self, output):
-        return re.search(r"privacy-check/([0-9a-f]{20})/request\.md", output)[1]
+        """The key of the only review request in the output."""
+        [(key, part)] = self.requests(output)
+        return f"{key}-{part}"
+
+    def requests(self, output):
+        return re.findall(r"privacy-check/([0-9a-f]{20})/request-(\d+of\d+)\.md", output)
+
+    def check(self, *arguments):
+        return self.run_in_repo("python3", ".githooks/privacy_check.py", *arguments)
 
     def test_harmless_change_is_committed_as_jint3x(self):
         result = self.commit(HARMLESS)
@@ -121,7 +129,7 @@ class PrivacyCheck(unittest.TestCase):
         first = self.commit("one\n")
         self.assertNotEqual(first.returncode, 0)
         key = self.request_key(first.stderr)
-        self.run_in_repo("python3", ".githooks/privacy_check.py", "verdict", key, "clean")
+        self.check("verdict", key, "clean")
         self.assertNotEqual(self.commit("two\n").returncode, 0, "the verdict must not cover another change")
         self.assertNotEqual(self.commit("one\n", message="Other").returncode, 0, "nor another message")
         self.assertEqual(self.commit("one\n").returncode, 0)
@@ -129,8 +137,53 @@ class PrivacyCheck(unittest.TestCase):
     def test_blocked_verdict_blocks(self):
         self.claude_says(None)
         key = self.request_key(self.commit().stderr)
-        self.run_in_repo("python3", ".githooks/privacy_check.py", "verdict", key, "blocked", "file.txt: a name")
+        self.check("verdict", key, "blocked", "file.txt: a name")
         self.assertIn("file.txt: a name", self.commit().stderr)
+
+    def test_every_line_of_a_large_file_is_reviewed(self):
+        self.claude_says(None)
+        # Short lines, then one long line, as in a transcript.
+        words = [f"word{number}" for number in range(40_000)]
+        content = "\n".join(words[:20_000]) + "\n" + " ".join(words[20_000:]) + "\n"
+        requests = self.requests(self.commit(content).stderr)
+        self.assertGreater(len(requests), 2)
+        folder = self.root / ".git/privacy-check" / requests[0][0]
+        texts = [(folder / f"request-{part}.md").read_text() for _, part in requests]
+        self.assertEqual(set(words) - set(re.findall(r"\bword\d+\b", "\n".join(texts))), set())
+        self.assertLess(max(len(line) for text in texts for line in text.splitlines()), 1_100)
+        for key, part in requests:
+            self.assertNotEqual(self.commit(content).returncode, 0, "every part needs a verdict")
+            self.check("verdict", f"{key}-{part}", "clean")
+        self.assertEqual(self.commit(content).returncode, 0)
+
+    def test_signed_in_claude_gets_every_part(self):
+        self.claude_says({"clean": False, "problems": ["a real name"]})
+        result = self.commit("some words here\n" * 20_000)
+        self.assertEqual(result.stderr.count("a real name"), 3)
+
+    def test_pull_request_text(self):
+        text = self.root.parent / "pull.md"
+        for leak in LEAKS.values():
+            text.write_text(f"Title\n\n# {leak}\n")
+            result = self.check("pull-request", str(text))
+            self.assertEqual(result.returncode, 1)
+            self.assertNotIn(leak, result.stderr)
+        self.claude_says(None)
+        text.write_text("Title\n\n# Thanks\n")
+        key = self.request_key(self.check("pull-request", str(text)).stderr)
+        self.check("verdict", key, "clean")
+        self.assertEqual(self.check("pull-request", str(text)).returncode, 0)
+        text.write_text("Title\n\n# Thanks to Pat\n")
+        self.assertEqual(self.check("pull-request", str(text)).returncode, 1, "headings count too")
+
+    def test_pull_request_event(self):
+        event = self.root.parent / "event.json"
+        for title, body, code in (("Fine", None, 0), ("Fine", "Fine", 0), (LEAKS["email"], None, 1),
+                                  ("Fine", f"Hi\n{LEAKS['claude link']}", 1)):
+            event.write_text(json.dumps({"pull_request": {"title": title, "body": body}}))
+            result = self.check("scan-event", str(event))
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertNotIn(LEAKS["email"], result.stderr)
 
     def test_push_catches_commits_that_skipped_the_hook(self):
         remote = self.root.parent / "remote.git"
@@ -143,7 +196,7 @@ class PrivacyCheck(unittest.TestCase):
         self.assertEqual(self.commit(LEAKS["email"], extra=["--no-verify"]).returncode, 0)
         self.assertNotEqual(self.run_in_repo("git", "push", "origin", "main").returncode, 0)
         self.assertNotEqual(
-            self.run_in_repo("python3", ".githooks/privacy_check.py", "scan-history").returncode, 0)
+            self.check("scan-history").returncode, 0)
 
     def test_huge_single_line_is_fast(self):
         start = time.monotonic()
