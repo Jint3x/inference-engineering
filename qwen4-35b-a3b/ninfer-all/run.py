@@ -5,7 +5,6 @@ No setup names = all of them.
 """
 
 import argparse
-import glob
 import os
 import shlex
 import shutil
@@ -19,8 +18,7 @@ LIBRARIES = f"{ENGINE}/deb13/usr/lib/x86_64-linux-gnu"
 FILES = {
     "table": ("WaveCut/Qwen4-35B-A3B-ngram-table-NInfer-all", "Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer"),
     "q4": ("WaveCut/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-NInfer-all", "Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer"),
-    "iq3": (None, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer"),  # Made by convert_gguf.py.
-    # Made by attach_dflash2.py. These files also hold the MTP layer.
+    # Made by convert_gguf.py and attach_dflash2.py, with the MTP layer and the DFlash2 drafter.
     "iq3-d8": (None, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-DFlash2-q8_0-ninfer-v3.ninfer"),
     "iq3-d4": (None, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-DFlash2-q4_0-ninfer-v3.ninfer"),
     "iq2": ("WaveCut/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-NInfer-all", "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-ninfer-v3.ninfer"),
@@ -80,11 +78,11 @@ SETUPS = {
     "tensor-host": ("q4", TENSOR + LONG + NONE + ["--tensor-parallel-transport", "host"], full),
     "tensor-mtp-adaptive": ("q4", TENSOR + LONG + ADAPTIVE, drafting),
     "tensor-dflash-careful": ("q4", TENSOR + LONG + CAREFUL, drafting),
-    "iq3-copies-none": ("iq3", COPIES + SHORT + NONE, drafting),
-    "iq3-copies-mtp3": ("iq3", COPIES + SHORT + MTP, drafting),
+    "iq3-copies-none": ("iq3-d8", COPIES + SHORT + NONE, drafting),
+    "iq3-copies-mtp3": ("iq3-d8", COPIES + SHORT + MTP, drafting),
     "iq3-copies-dflash6": ("iq3-d4", COPIES + SHORT + DFLASH, drafting),
-    "iq3-copies-parallel": ("iq3", COPIES + NONE, totals),
-    "iq3-copies-parallel-mtp3": ("iq3", COPIES + MTP, totals),
+    "iq3-copies-parallel": ("iq3-d8", COPIES + NONE, totals),
+    "iq3-copies-parallel-mtp3": ("iq3-d8", COPIES + MTP, totals),
     "iq3-tensor-none": ("iq3-d8", TENSOR + LONG + NONE, full),
     "iq3-tensor-mtp3": ("iq3-d8", TENSOR + LONG + MTP, drafting),
     "iq3-tensor-dflash6": ("iq3-d8", TENSOR + LONG + DFLASH, drafting),
@@ -122,11 +120,10 @@ def warmed(work):
 
 
 def path(key):
-    repo, name = FILES[key]
+    name = FILES[key][1]
     if key == "table" and os.path.exists(SHARED_TABLE):
         return SHARED_TABLE
-    attached = glob.glob(f"/kaggle/input/**/{name}", recursive=True)
-    return attached[0] if attached and not repo else f"{MODELS}/{name}"
+    return f"{MODELS}/{name}"
 
 
 def memory_steps(name, arguments):
@@ -162,7 +159,8 @@ for name in names:
         command = [f"{ENGINE}/ninfer/ninfer-serve", path(model), "--ngram-table", path("table"),
                    "--kv-dtype", "int8", "--no-prefix-reuse", "--port", "8080", "--model-id", "m",
                    "--log-level", "debug", *step, *shlex.split(options.extra)]
-        if "error" not in measure(name, command, work, env={"LD_LIBRARY_PATH": LIBRARIES}):
+        error = measure(name, command, work, env={"LD_LIBRARY_PATH": LIBRARIES}).get("error")
+        if not error or "in time" in error:  # Using less memory does not help a slow start.
             break
 for name in names:
     shell(f"grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-{name}.txt | cut -c1-300 | head -12")
