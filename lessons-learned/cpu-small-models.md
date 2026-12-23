@@ -33,7 +33,8 @@ source, not timed). **Confirmed** for these models.
 
 With 4 cores and faster memory it can pay off: MiniCPM5 with DSpark on our own engine writes code at 58 to 67 tokens/s
 instead of 40 to 42, but gains nothing on chat and stories. In plain llama.cpp the same drafter made it slower (13 and 16
-against 20 and 21). More: [baselines][base], [drafting tests][draft].
+against 20 and 21). With our patch it takes a third of the time per draft, and file edits reach 45 to 53, thinking and code 22
+to 30, where the undrafted speed was 14 to 20. Chat and stories gain little there too. More: [baselines][base], [drafting tests][draft].
 
 ## The fast MiniCPM5 file costs quality
 
@@ -46,6 +47,8 @@ moves further away from the Q8_0 version (`cpu-p1-tuned` v3):
 | fast file | 0.080 | 87.8% |
 
 - **Do:** weigh 13% more speed against that, and run the agent tasks on both before switching.
+- **The official Q4_K_M is hard to beat.** Another Q4_K_M made with an importance matrix was worse (KL 0.066). Measure a file
+  before replacing the official one.
 - The same happened with LFM3's output layer in Q4_0: faster, but only 88.9% the same top token.
 
 ## MiniCPM5 solves the coding tasks, LFM3 and Nanbeige mostly don't
@@ -70,7 +73,9 @@ This corrects the first version of this lesson, which said after one round on Ka
 MiniCPM5 gave 16 to 19 tokens/s on an empty context and about 5 at 7,700 tokens, seen in three containers. The cause is
 llama.cpp's flash attention on the CPU. A build with rewritten attention gave 14.9 against 5.5 at 7,680 tokens, back to back.
 
-- **Do:** use the newest build in project storage, `small-cpu-model/llama-cpp-speed/bin/`, with `-np 1`.
+- **Do:** build llama.cpp with the patch in [llama-cpp-speed][lspeed], or take the finished build from project storage,
+  `small-cpu-model/llama-cpp-speed/bin/`. Start it with `-np 1`. On a slower container the final patch gives 12.7 to 14
+  tokens/s after 8,192 tokens, against 6.0 unmodified.
 - **Do:** start Nanbeige with `-fa off` (5.0 against 2.9 tokens/s at 3,000 tokens). LFM3 hardly changes.
 - The slowdown is **confirmed**, the size of the gain was **measured once**. More: [agent runs][dock2], [agent check][agent].
 
@@ -81,11 +86,11 @@ One MiniCPM5 token reads 1.25 to 1.5 GB of weights, and the container reads 50 t
 
 - fetching weights 4 to 8 KB ahead and using 2 MB pages took llama.cpp from 21.7 to about 27 tokens/s,
 - reading four places at once took ik_llama.cpp from 25 to 30,
-- our own engine with smaller weights reaches 40 to 42, at a quality loss (KL about 0.035) no worse than the official
-  Q4_K_M (0.043).
+- our own engine with smaller weights reaches 40 to 42 in good hours and 22 to 28 in slow ones. Its quality loss on literature
+  (KL 0.0405) is no worse than the official Q4_K_M's (0.0441).
 
 On Kaggle's Broadwell machine the same limit holds LFM3 at about 23.5 tokens/s. **Confirmed.** More:
-[AVX-512 kernels][avx512], [other engines][other], project storage: `small-cpu-model/custom-engine/`.
+[AVX-512 kernels][avx512], [other engines][other], [our own engine][engine].
 
 ## MiniCPM5 can send empty lists in tool calls
 
@@ -116,3 +121,5 @@ fixed in the script.
 [dock2]: https://github.com/Jint3x/inference-engineering/blob/6b2c04e/agent-harnesses/minicpm5-docker-c2/README.md
 [avx512]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/avx512-kernels/README.md
 [other]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/other-engines/README.md
+[lspeed]: https://github.com/Jint3x/inference-engineering/blob/dd503e0/small-cpu-model/llama-cpp-speed/README.md
+[engine]: https://github.com/Jint3x/inference-engineering/blob/9037595/small-cpu-model/custom-engine/README.md

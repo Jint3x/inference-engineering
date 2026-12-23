@@ -1,0 +1,44 @@
+layer  0  q+gate 3:0.00015 4:0.00004  k+v 3:0.00764 4:0.00178  o 3:0.00292 4:0.00067  dense in 3:0.00711 4:0.00164  down 3:0.00563 4:0.00127  | 23.5 s (forward 8.7, H 0.0, experts 0.0, eval 4.3)
+layer  1  q+gate 3:0.00022 4:0.00005  k+v 3:0.00099 4:0.00022  o 3:0.00709 4:0.00164  shared in 3:0.00997 4:0.00229  down 3:0.00325 4:0.00076  experts in 3:0.00603 4:0.00138  down 3:0.01130 4:0.00266  | 37.7 s (forward 8.8, H 2.9, experts 17.7, eval 5.2)
+layer  2  q+gate 3:0.00036 4:0.00008  k+v 3:0.00223 4:0.00052  o 3:0.00727 4:0.00167  shared in 3:0.01154 4:0.00270  down 3:0.00862 4:0.00197  experts in 3:0.00684 4:0.00157  down 3:0.01272 4:0.00298  | 101.6 s (forward 9.2, H 12.2, experts 19.4, eval 54.9)
+layer  3  q+gate 3:0.00028 4:0.00006  k+v 3:0.00177 4:0.00041  o 3:0.00883 4:0.00204  shared in 3:0.02123 4:0.00490  down 3:0.01029 4:0.00236  experts in 3:0.00759 4:0.00175  down 3:0.01326 4:0.00310  | 42.8 s (forward 14.2, H 3.0, experts 17.5, eval 5.1)
+layer  4  q+gate 3:0.00060 4:0.00014  k+v 3:0.00555 4:0.00127  o 3:0.00711 4:0.00163  shared in 3:0.00955 4:0.00220  down 3:0.01579 4:0.00354  experts in 3:0.00733 4:0.00169  down 3:0.01436 4:0.00336  | 37.4 s (forward 8.4, H 2.9, experts 17.4, eval 5.7)
+layer  5  q+gate 3:0.00063 4:0.00015  k+v 3:0.00235 4:0.00054  o 3:0.00614 4:0.00141  shared in 3:0.00980 4:0.00230  down 3:0.01013 4:0.00234  experts in 3:0.00722 4:0.00166  down 3:0.01432 4:0.00335  | 43.0 s (forward 8.8, H 7.2, experts 18.4, eval 5.5)
+layer  6  q+gate 3:0.00096 4:0.00022  k+v 3:0.00523 4:0.00120  o 3:0.00611 4:0.00141  shared in 3:0.01057 4:0.00245  down 3:0.00987 4:0.00228  experts in 3:0.00696 4:0.00161  down 3:0.01396 4:0.00325  | 48.9 s (forward 8.4, H 3.1, experts 17.9, eval 16.5)
+layer  7  q+gate 3:0.00081 4:0.00019  k+v 3:0.00235 4:0.00054  o 3:0.00811 4:0.00188  shared in 3:0.00706 4:0.00166  down 3:0.01665 4:0.00381  experts in 3:0.00656 4:0.00151  down 3:0.01357 4:0.00319  | 148.2 s (forward 29.4, H 38.9, experts 49.2, eval 23.2)
+layer  8  q+gate 3:0.00102 4:0.00023  k+v 3:0.00499 4:0.00114  o 3:0.01248 4:0.00288  shared in 3:0.01327 4:0.00308  down 3:0.01344 4:0.00313  experts in 3:0.00651 4:0.00150  down 3:0.01520 4:0.00356  | 118.6 s (forward 27.9, H 24.3, experts 44.0, eval 15.2)
+layer  9  q+gate 3:0.00149 4:0.00034  k+v 3:0.00656 4:0.00150  o 3:0.01174 4:0.00271  shared in 3:0.01172 4:0.00276  down 3:0.00878 4:0.00201  experts in 3:0.00648 4:0.00150  down 3:0.01630 4:0.00382  | 37.9 s (forward 8.5, H 3.2, experts 17.7, eval 5.4)
+layer 10  q+gate 3:0.00118 4:0.00027  k+v 3:0.00240 4:0.00055  o 3:0.00841 4:0.00195  shared in 3:0.01212 4:0.00282  down 3:0.01341 4:0.00307  experts in 3:0.00716 4:0.00165  down 3:0.01733 4:0.00405  | 37.0 s (forward 8.3, H 3.0, experts 17.3, eval 5.3)
+layer 11  q+gate 3:0.00188 4:0.00043  k+v 3:0.00453 4:0.00103  o 3:0.01303 4:0.00302  shared in 3:0.01006 4:0.00232  down 3:0.01750 4:0.00400  experts in 3:0.00620 4:0.00143  down 3:0.01644 4:0.00385  | 67.1 s (forward 10.4, H 24.9, experts 23.3, eval 5.4)
+layer 12  q+gate 3:0.00159 4:0.00037  k+v 3:0.00405 4:0.00092  o 3:0.01162 4:0.00269  shared in 3:0.00365 4:0.00084  down 3:0.01262 4:0.00290  experts in 3:0.00629 4:0.00145  down 3:0.01599 4:0.00374  | 41.8 s (forward 8.4, H 3.0, experts 17.7, eval 8.7)
+layer 13  q+gate 3:0.00114 4:0.00026  k+v 3:0.00147 4:0.00033  o 3:0.01128 4:0.00261  shared in 3:0.01045 4:0.00242  down 3:0.01426 4:0.00332  experts in 3:0.00728 4:0.00168  down 3:0.01690 4:0.00395  | 47.2 s (forward 13.6, H 4.3, experts 20.4, eval 5.5)
+layer 14  q+gate 3:0.00231 4:0.00054  k+v 3:0.00939 4:0.00214  o 3:0.01522 4:0.00353  shared in 3:0.00591 4:0.00137  down 3:0.01284 4:0.00303  experts in 3:0.00734 4:0.00169  down 3:0.01730 4:0.00406  | 58.2 s (forward 12.4, H 11.6, experts 24.9, eval 5.9)
+layer 15  q+gate 3:0.00207 4:0.00048  k+v 3:0.01024 4:0.00231  o 3:0.01386 4:0.00323  shared in 3:0.00629 4:0.00142  down 3:0.01595 4:0.00377  experts in 3:0.00743 4:0.00172  down 3:0.01722 4:0.00404  | 63.4 s (forward 8.8, H 3.2, experts 17.9, eval 27.8)
+layer 16  q+gate 3:0.00298 4:0.00067  k+v 3:0.00408 4:0.00094  o 3:0.01226 4:0.00285  shared in 3:0.01692 4:0.00389  down 3:0.00905 4:0.00214  experts in 3:0.00731 4:0.00168  down 3:0.01680 4:0.00394  | 37.7 s (forward 8.4, H 3.0, experts 17.7, eval 5.6)
+layer 17  q+gate 3:0.00200 4:0.00046  k+v 3:0.01097 4:0.00251  o 3:0.01010 4:0.00236  shared in 3:0.01717 4:0.00394  down 3:0.00114 4:0.00026  experts in 3:0.00661 4:0.00152  down 3:0.01519 4:0.00358  | 39.5 s (forward 8.6, H 3.2, experts 18.0, eval 6.4)
+layer 18  q+gate 3:0.00142 4:0.00033  k+v 3:0.00163 4:0.00037  o 3:0.00282 4:0.00065  shared in 3:0.00555 4:0.00129  down 3:0.00733 4:0.00172  experts in 3:0.00580 4:0.00133  down 3:0.01487 4:0.00350  | 83.9 s (forward 13.4, H 22.9, experts 34.1, eval 9.4)
+layer 19  q+gate 3:0.00288 4:0.00067  k+v 3:0.00232 4:0.00052  o 3:0.00765 4:0.00176  shared in 3:0.00634 4:0.00146  down 3:0.00640 4:0.00154  experts in 3:0.00556 4:0.00128  down 3:0.01478 4:0.00348  | 68.3 s (forward 13.2, H 13.7, experts 31.9, eval 6.0)
+layer 20  q+gate 3:0.00420 4:0.00097  k+v 3:0.00801 4:0.00184  o 3:0.00927 4:0.00216  shared in 3:0.00624 4:0.00143  down 3:0.00150 4:0.00036  experts in 3:0.00575 4:0.00132  down 3:0.01407 4:0.00332  | 38.1 s (forward 8.9, H 3.1, experts 17.8, eval 5.2)
+layer 21  q+gate 3:0.00130 4:0.00030  k+v 3:0.00104 4:0.00024  o 3:0.00431 4:0.00100  shared in 3:0.01086 4:0.00247  down 3:0.00453 4:0.00110  experts in 3:0.00560 4:0.00129  down 3:0.01293 4:0.00304  | 38.0 s (forward 8.5, H 3.0, experts 17.8, eval 5.3)
+layer 22  q+gate 3:0.00193 4:0.00045  k+v 3:0.00815 4:0.00186  o 3:0.00530 4:0.00123  shared in 3:0.00252 4:0.00058  down 3:0.00467 4:0.00111  experts in 3:0.00572 4:0.00132  down 3:0.01336 4:0.00314  | 44.7 s (forward 9.0, H 7.9, experts 18.1, eval 6.7)
+layer 23  q+gate 3:0.00296 4:0.00068  k+v 3:0.01056 4:0.00244  o 3:0.00727 4:0.00168  shared in 3:0.00863 4:0.00197  down 3:0.00393 4:0.00098  experts in 3:0.00566 4:0.00131  down 3:0.01310 4:0.00309  | 42.1 s (forward 10.2, H 3.8, experts 19.3, eval 5.6)
+layer 24  q+gate 3:0.00244 4:0.00057  k+v 3:0.00633 4:0.00144  o 3:0.00758 4:0.00176  shared in 3:0.00323 4:0.00075  down 3:0.00306 4:0.00075  experts in 3:0.00542 4:0.00125  down 3:0.01313 4:0.00310  | 39.3 s (forward 8.7, H 3.1, experts 17.8, eval 6.0)
+layer 25  q+gate 3:0.00278 4:0.00064  k+v 3:0.01579 4:0.00364  o 3:0.00288 4:0.00068  shared in 3:0.00140 4:0.00032  down 3:0.00200 4:0.00050  experts in 3:0.00451 4:0.00104  down 3:0.01227 4:0.00289  | 39.4 s (forward 10.3, H 2.9, experts 17.6, eval 5.5)
+layer 26  q+gate 3:0.00044 4:0.00010  k+v 3:0.00010 4:0.00002  o 3:0.00134 4:0.00031  shared in 3:0.00156 4:0.00036  down 3:0.00547 4:0.00133  experts in 3:0.00387 4:0.00089  down 3:0.01199 4:0.00282  | 42.7 s (forward 9.7, H 6.1, experts 18.3, eval 5.5)
+layer 27  q+gate 3:0.00005 4:0.00001  k+v 3:0.00000 4:0.00000  o 3:0.00548 4:0.00126  shared in 3:0.00212 4:0.00049  down 3:0.00688 4:0.00162  experts in 3:0.00297 4:0.00068  down 3:0.01027 4:0.00244  | 39.3 s (forward 9.1, H 3.0, experts 17.5, eval 6.5)
+  head 4:0.00205
+mix all4: 7.823 GB, 1.343 GB read per token
+mix experts3: 6.125 GB, 1.174 GB read per token
+mix expertsin3: 6.691 GB, 1.230 GB read per token
+mix rest3: 7.715 GB, 1.235 GB read per token
+mix all3: 6.016 GB, 1.065 GB read per token
+all4, eval_a (4590 tokens): KL 0.0396 +- 0.0011, same top token 90.6%, perplexity 5.7931 against 5.6416, ratio 1.0268
+all4, eval_a (4590 tokens), original output layer: KL 0.0354 +- 0.0011, same top token 91.5%, perplexity 5.7576 against 5.6416, ratio 1.0206
+experts3, eval_a (4590 tokens): KL 0.0936 +- 0.0030, same top token 87.3%, perplexity 5.9638 against 5.6416, ratio 1.0571
+experts3, eval_a (4590 tokens), original output layer: KL 0.0892 +- 0.0030, same top token 88.4%, perplexity 5.9284 against 5.6416, ratio 1.0508
+expertsin3, eval_a (4590 tokens): KL 0.0684 +- 0.0022, same top token 88.5%, perplexity 5.9275 against 5.6416, ratio 1.0507
+expertsin3, eval_a (4590 tokens), original output layer: KL 0.0646 +- 0.0022, same top token 89.1%, perplexity 5.8921 against 5.6416, ratio 1.0444
+rest3, eval_a (4590 tokens): KL 0.0906 +- 0.0026, same top token 86.7%, perplexity 6.0426 against 5.6416, ratio 1.0711
+rest3, eval_a (4590 tokens), original output layer: KL 0.0863 +- 0.0026, same top token 87.5%, perplexity 6.0036 against 5.6416, ratio 1.0642
+all3, eval_a (4590 tokens): KL 0.1425 +- 0.0041, same top token 84.5%, perplexity 6.2435 against 5.6416, ratio 1.1067
+all3, eval_a (4590 tokens), original output layer: KL 0.1379 +- 0.0040, same top token 84.9%, perplexity 6.2050 against 5.6416, ratio 1.0999
