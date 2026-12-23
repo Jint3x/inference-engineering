@@ -40,7 +40,7 @@ def main():
     if MODE == "dies":
         threading.Thread(target=lambda: (time.sleep(110), print("dying", flush=True), os._exit(1)), daemon=True).start()
     limits = {"task_minutes": 1.5, "notebook_minutes": 4} if MODE == "limits" else {"task_minutes": 30, "notebook_minutes": 40}
-    run_job(run, "jint3x", {"model": "stand-in", "engine": None, "harness": "opencode 1.19.6"}, TASKS, start_server, binary, 32768, BEGAN, upload_minutes=0.6, **limits)
+    run_job(run, "jint3x", {"model": "stand-in", "engine": None}, TASKS, start_server, binary, 32768, BEGAN, upload_minutes=0.6, **limits)
     print("left running:", subprocess.run("pgrep -af 'opencode|stand_in|sleep 3000'", shell=True, capture_output=True, text=True).stdout or "nothing", flush=True)
     print("left in the notebook's output:", [str(p) for p in Path("/kaggle/working").rglob("*") if p.is_file()], f"after {time.time() - BEGAN:.0f} s", flush=True)
 

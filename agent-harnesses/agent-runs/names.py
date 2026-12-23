@@ -7,7 +7,7 @@ Page:   both joined by an underscore, without .jsonl      the id on the trace pa
 import re, time
 
 PART = r"[a-z0-9]+(?:-[a-z0-9]+)*"
-RUN = re.compile(rf"\d{{8}}-\d{{4}}_{PART}_{PART}_{PART}_c\d+")
+RUN = re.compile(rf"\d{{8}}-\d{{4}}_{PART}_{PART}_(?P<tasks>{PART})_c\d+")
 TRACE = re.compile(rf"{PART}_a\d+_t\d+\.jsonl")
 PAGE_ID = re.compile(  # run and trace in one name, the id on the trace page
     rf"\d{{8}}-\d{{4}}_(?P<model>{PART})_(?P<harness>{PART})_(?P<tasks>{PART})_c(?P<container>\d+)"

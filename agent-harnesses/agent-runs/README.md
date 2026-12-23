@@ -64,6 +64,8 @@ All of them are made and checked in `names.py`. Lowercase letters, numbers and d
 - Kaggle's dataset has the run's name with dashes in place of underscores. The exact name is in `run.json`.
 - `run.json` holds what doesn't fit in a name: model file, context, engine and harness versions, drafting, start and end,
   and `state`: running, finished or failed. The prompt is the first line of each trace.
+- `run.json` also lists each trace with its experiment, case, repeat and result, because the trace page compares runs by them,
+  together with the agent's version. For another try of the same task give it `"repeat": 2`, also in a new notebook.
 
 ## 3. Saving
 

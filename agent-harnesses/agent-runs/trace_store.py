@@ -1,7 +1,7 @@
 """Keep a run's traces in a private Kaggle dataset while the agents work. Used inside the notebook.
 
     with TraceStore(run, OWNER, settings) as store:
-        run_agent(..., trace=store.trace("fix-date-parser", agent=1))
+        run_agent(..., trace=store.folder / trace_name("fix-date-parser", agent=1))
 
 Each run has its own dataset. A new version with everything so far is uploaded every few minutes and once more at the
 end. Until then the files are also in /kaggle/working, which survives a cancelled or timed-out run. They are removed from
@@ -12,7 +12,7 @@ from pathlib import Path
 
 os.environ["TQDM_DISABLE"] = "1"  # upload progress bars would fill the notebook's log
 
-from names import CHECKSUMS, PACKAGE, SETTINGS, dataset_name, trace_name
+from names import CHECKSUMS, PACKAGE, SETTINGS, dataset_name
 
 
 def sha256(path):
@@ -43,9 +43,6 @@ class TraceStore:
         self.settings = {"run": run, "state": "running", "started": self._now(), **settings}
         self.seconds, self.stopping = minutes * 60, threading.Event()
         self.thread = threading.Thread(target=self._keep_uploading, daemon=True)
-
-    def trace(self, task, agent, attempt=1):
-        return self.folder / trace_name(task, agent, attempt)
 
     def __enter__(self):
         self.folder.mkdir(parents=True)
