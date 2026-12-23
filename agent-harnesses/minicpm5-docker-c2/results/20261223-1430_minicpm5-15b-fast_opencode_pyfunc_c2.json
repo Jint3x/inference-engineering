@@ -1,0 +1,61 @@
+{
+ "run": "20261223-1430_minicpm5-15b-fast_opencode_pyfunc_c2",
+ "started": "2026-12-23T14:30:57+00:00",
+ "model_file": "MiniCPM5-15B-A2.5B-fast-avx2.gguf",
+ "model_bytes": 8703865696,
+ "context": 65536,
+ "sampling": {
+  "temperature": 1.0,
+  "top_p": 0.95
+ },
+ "drafting": null,
+ "engine": "version: 1.2.0-dev (build 3, commit 8e74e15)\nbuilt with GNU 13.3.0 for Linux x86_64",
+ "server_arguments": [
+  "-t",
+  "4",
+  "-c",
+  "65536",
+  "-np",
+  "1",
+  "--jinja",
+  "--metrics",
+  "--host",
+  "172.17.0.1",
+  "--port",
+  "8100",
+  "--temp",
+  "1.0",
+  "--top-p",
+  "0.95"
+ ],
+ "harness": "opencode 1.19.6",
+ "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+ "task": "write-range-summary",
+ "prompt": "Create ranges.py with a function summarize_ranges(numbers) that takes a list of integers and returns a string. Sort the numbers and ignore duplicates. Write three or more consecutive numbers as first-last, and write all other numbers on their own. Join the parts with a comma and no spaces. For example, [1, 2, 3, 5, 7, 8] gives '1-3,5,7,8'. An empty list gives an empty string. Negative numbers work the same way: [-3, -2, -1] gives '-3--1'. Do not change the list that was passed in. Test it before you finish.",
+ "time_limit_minutes": 20,
+ "result": {
+  "solved": true,
+  "check": "13 of 13 passed",
+  "seconds": 258,
+  "timed_out": false,
+  "exit_code": 0,
+  "prompt_tokens": 8342.0,
+  "prompt_seconds": 131.8,
+  "new_tokens": 2084.0,
+  "new_seconds": 122.6,
+  "prompt_tokens_per_second": 63.3,
+  "new_tokens_per_second": 17.0,
+  "events": 43,
+  "tool_calls": [
+   "write",
+   "bash",
+   "edit",
+   "bash",
+   "edit",
+   "bash",
+   "read",
+   "write",
+   "bash"
+  ]
+ }
+}
