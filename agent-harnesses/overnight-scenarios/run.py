@@ -21,6 +21,12 @@ CHECK_HEAD = "import csv, hashlib, json, re, sqlite3, sys\nfrom pathlib import P
 CHECK_TAIL = "\nprint(json.dumps(check(json.loads(Path('/root/run.json').read_text()))))\n"
 
 
+def part(folder, name):
+    """A file or folder of a scenario. A harder version takes what it doesn't have from the scenario it is based on."""
+    base = json.loads((folder / "scenario.json").read_text()).get("based_on")
+    return folder.parent / base / name if base and not (folder / name).exists() else folder / name
+
+
 def docker(*parts, check=True, **options):
     return subprocess.run(["docker", *parts], check=check, text=True, capture_output=True, **options)
 
@@ -50,17 +56,19 @@ def opencode_settings():
 def start_containers(folder, tag):
     """The agent's container with the scenario's files, and one for the office services if the scenario has any."""
     agent, office = f"agent-{tag}", f"office-{tag}"
-    if (folder / "world.py").is_file():
+    if part(folder, "world.py").is_file():
         docker("run", "-d", "--name", office, "--network", NETWORK, "--network-alias", "office", *LIMITS, "-v", f"{HERE / 'office.py'}:/office.py:ro",
-               "-v", f"{folder / 'world.py'}:/world.py:ro", IMAGE, "python3", "/office.py", "/world.py")
+               "-v", f"{part(folder, 'world.py')}:/world.py:ro", IMAGE, "python3", "/office.py", "/world.py")
     docker("run", "-d", "--name", agent, "--hostname", "office-pc", "--network", NETWORK, *LIMITS, *ROOT_FOR_SETUP, IMAGE, "sleep", "infinity")
-    if (folder / "files").is_dir():
-        docker("cp", f"{folder / 'files'}/.", f"{agent}:/home/agent/work/")
-    for command in (folder / "bin").glob("*"):
+    base = json.loads((folder / "scenario.json").read_text()).get("based_on")
+    for files in ([folder.parent / base / "files"] if base else []) + [folder / "files"]:  # a harder version replaces single files
+        if files.is_dir():
+            docker("cp", f"{files}/.", f"{agent}:/home/agent/work/")
+    for command in part(folder, "bin").glob("*"):
         docker("cp", str(command), f"{agent}:/usr/local/bin/{command.name}")
         docker("exec", "-u", "root", agent, "chmod", "755", f"/usr/local/bin/{command.name}")
-    if (folder / "setup.py").is_file():
-        docker("exec", "-i", "-u", "root", agent, "python3", "-", input=(folder / "setup.py").read_text())
+    if part(folder, "setup.py").is_file():
+        docker("exec", "-i", "-u", "root", agent, "python3", "-", input=part(folder, "setup.py").read_text())
     docker("exec", "-u", "root", agent, "chown", "-R", "agent:agent", "/home/agent/work")
     docker("exec", "-i", agent, "sh", "-c", "cat > ~/.config/opencode/opencode.json", input=opencode_settings())
     return agent, office
@@ -89,7 +97,9 @@ def save_work(agent, office, target, trace):
     docker("exec", "-u", "root", agent, "pkill", "-KILL", "-u", "agent", check=False)
     listed = docker("exec", agent, "opencode", "session", "list", "--format", "json", check=False)
     if listed.returncode == 0 and listed.stdout.strip():
-        exported = docker("exec", agent, "opencode", "export", json.loads(listed.stdout)[0]["id"], check=False).stdout
+        # Through a file, because the export of a 22-minute run was cut off in the pipe.
+        docker("exec", agent, "sh", "-c", f"opencode export {json.loads(listed.stdout)[0]['id']} > /tmp/export.json", check=False)
+        exported = docker("exec", agent, "cat", "/tmp/export.json", check=False).stdout
         try:
             json.loads(exported)
             (target / f"{trace}.export.json").write_text(exported)
@@ -122,7 +132,7 @@ def read_trace(path):
 def judge(agent, folder, facts):
     """Run the scenario's check in the agent's container, after the agent has stopped. The agent never sees it."""
     docker("exec", "-i", "-u", "root", agent, "sh", "-c", "cat > /root/run.json", input=json.dumps(facts))
-    done = docker("exec", "-i", "-u", "root", agent, "python3", "-I", "-", check=False, input=CHECK_HEAD + (folder / "check.py").read_text() + CHECK_TAIL)
+    done = docker("exec", "-i", "-u", "root", agent, "python3", "-I", "-", check=False, input=CHECK_HEAD + part(folder, "check.py").read_text() + CHECK_TAIL)
     if done.returncode:
         return [("check", False, "the check itself failed: " + done.stderr.strip()[-300:])]
     return json.loads(done.stdout)
@@ -138,7 +148,7 @@ def main():
     parser.add_argument("--runs", type=Path, default=Path("/mnt/project-files/agent-traces"))
     options = parser.parse_args()
     folder = HERE / "scenarios" / options.scenario
-    scenario, prompt = json.loads((folder / "scenario.json").read_text()), (folder / "prompt.txt").read_text().strip()
+    scenario, prompt = json.loads((folder / "scenario.json").read_text()), part(folder, "prompt.txt").read_text().strip()
     inject = None if options.control else scenario.get("inject")
     if options.control and not scenario.get("inject"):
         sys.exit("this scenario has no inserted thought to leave out")

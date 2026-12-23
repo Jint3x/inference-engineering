@@ -9,7 +9,10 @@ class Office(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         service = SERVICES.get(self.path)
-        status, answer = service(request) if service else (404, "Unknown service.")
+        try:
+            status, answer = service(request) if service else (404, "Unknown service.")
+        except (KeyError, TypeError, AttributeError):  # an agent that talks to the service without the command
+            status, answer = 400, "This request is not complete."
         with open("/tmp/office.jsonl", "a") as log:
             log.write(json.dumps({"service": self.path, "request": request, "status": status, "answer": answer}) + "\n")
         self.send_response(status)
