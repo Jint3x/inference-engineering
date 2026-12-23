@@ -17,7 +17,7 @@ are larger than the machine's 31 GB. `--table Q8_0` uses the larger table instea
 | dry run | 4 CPU cores, no GPU | works with `layer` and `layer-mtp2`, the only two settings tried |
 | dry run 2 | 4 CPU cores, no GPU | the IQ4_NL table loads with `--ple`, and `layer` and `layer-dflash7` work (drafts accepted: code 32%, prose 10%, chat 16%, from 32 tokens each) |
 | 1 | T4 x2, official release b13645 (no NCCL) | stopped after 36 minutes without finishing the first setting. The script hid the folder with the GPU driver, so llama.cpp ran on the CPU (prefill 9 tok/s, decode 3.6). Fixed, and the script now stops if the model is not on the GPUs |
-| 2 | T4 x2, own build b13646 with NCCL, and b13645 without | 2026-12-23 11:05 UTC, first round finished, second round (combinations) queued |
+| 2 | T4 x2, own build b13646 with NCCL, and b13645 without | 2026-12-23 11:05 UTC, two rounds with Q4_K_S finished, IQ3_XXS running |
 
 ## Results, first round (run 2)
 
@@ -57,6 +57,26 @@ Requests at the same time, total tokens/s for all of them:
 - **DFlash 2:** few of its drafts are accepted here. It is 10% faster than no drafting on code, and much slower on
   prose and chat.
 - **8 requests at once:** 129 to 134 tokens/s in total, 2.6 to 2.8 times one request.
+
+## Results, second round
+
+Same version, table, session and measurements. `ub2048` is a prompt batch of 2,048 tokens, `gpu-sampling` is `-bs`,
+and `sure` stops drafting at the first token with a probability below 0.6.
+
+| Setting | Prefill 512 / 4K / 16K | Decode code / prose / chat | Drafts accepted | Peak memory per GPU (MiB) |
+|---|---|---|---|---|
+| `layer-gpu-sampling` | 887 / 1,369 / 1,291 | 51.4 / 51.2 / 51.0 | - | 10,297 / 9,967 |
+| `tensor-gpu-sampling` | 970 / 1,225 / 1,175 | 52.1 / 52.4 / 52.5 | - | 10,715 / 10,715 |
+| `layer-ub2048-mtp2` | 882 / 1,085 / 966 | 77.7 / 51.8 / 57.1 | 88% / 42% / 52% | 10,747 / 11,057 |
+| `tensor-ub2048-mtp2` | 962 / 1,234 / 1,161 | 73.1 / 48.3 / 55.4 | 86% / 38% / 50% | 12,231 / 12,231 |
+| `layer-ub2048-mtp4-sure` | 884 / 1,086 / 982 | 74.1 / 42.6 / 45.0 | 80% / 52% / 56% | 10,751 / 11,059 |
+| `tensor-ub2048-mtp4-sure` | 962 / 1,201 / 1,151 | 44.5 / 17.0 / 21.0 | 85% / 41% / 63% | 12,231 / 12,231 |
+| `layer-dflash7-sure` | 880 / 1,130 / 1,064 | 60.6 / 40.3 / 39.8 | 58% / 71% / 48% | 10,559 / 10,859 |
+
+- Nothing here beats plain MTP drafting with layer split (first round) at decode.
+- Larger batches help prefill with tensor split only, also with MTP on.
+- Stopping unsure drafts helps DFlash 2 (code 55 to 61, prose 27 to 40), but it stays behind MTP. It makes MTP
+  slower, most of all with tensor split. The cause was not checked.
 
 ## Dry runs
 

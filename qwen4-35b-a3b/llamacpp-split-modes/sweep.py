@@ -49,6 +49,10 @@ SETTINGS = {
     "layer-16-users": setting("layer", users=16),
     "tensor-16-users": setting("tensor", users=16),
     "layer-dflash7-sure": setting("layer", *DFLASH2, "7", *SURE),
+    "layer-graph-opt": setting("layer", GGML_CUDA_GRAPH_OPT="1"),
+    "tensor-graph-opt": setting("tensor", GGML_CUDA_GRAPH_OPT="1"),
+    "layer-4-threads": setting("layer", "-t", "4"),
+    "tensor-ub2048-mtp1": setting("tensor", *LARGE_BATCH, *MTP, "1"),
 }
 ROUND_1 = list(SETTINGS)[:14]
 
