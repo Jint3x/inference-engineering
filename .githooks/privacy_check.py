@@ -55,6 +55,9 @@ LINE_CHARACTERS = 1_000
 # Nobody can read this, for example an image inside a notebook.
 ENCODED_DATA = re.compile(r"[\w+/=-]{1000,}", re.ASCII)
 
+# Claude adds these to pull requests. The owner accepts them there: only the owner can open them.
+ATTRIBUTION_LINK = re.compile(r"https://claude\.ai/code/(?:project/|session_)[\w/?=&-]+")
+
 
 class Finding(NamedTuple):
     where: str
@@ -449,6 +452,7 @@ def pre_push():
 
 def scan_lines(text, name):
     allowed, terms = allowed_values(), private_terms()
+    text = ATTRIBUTION_LINK.sub("(attribution link)", text)
     return [finding for number, line in enumerate(text.splitlines(), 1)
             for finding in scan_text(line, f"{name}, line {number}", allowed, terms)]
 
@@ -459,7 +463,8 @@ def pull_request(file):
     problems, requests = scan_lines(text, name), []
     if not problems:
         key = hashlib.sha256(f"{name}\0{text}".encode()).hexdigest()[:20]
-        problems, requests = review(key, [f"=== CHANGE ===\n--- {name}\n{text}\n=== END ===\n"])
+        shown = ATTRIBUTION_LINK.sub("(attribution link)", text)
+        problems, requests = review(key, [f"=== CHANGE ===\n--- {name}\n{shown}\n=== END ===\n"])
     if not report(problems, requests):
         print("Clean. Publish exactly this text.")
         return 0

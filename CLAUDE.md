@@ -5,7 +5,7 @@
 - Never use `--no-verify`, change `core.hooksPath`, or commit through the GitHub API or website,
   because each of these skips the privacy check.
 - Before you create or edit a pull request, check its title and description with
-  `python3 .githooks/privacy_check.py pull-request FILE`. Leave out links to Claude sessions and projects.
+  `python3 .githooks/privacy_check.py pull-request FILE`.
 - When the check asks for a review, start a fresh subagent per file with "Read <file> and do what it says",
   then run the same command again. Never record the verdict yourself.
 - When the hook blocks something, remove the private value and stage the file again.

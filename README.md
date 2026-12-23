@@ -44,7 +44,7 @@ subagent to answer each. The verdicts are tied to that exact change and message.
 
 Git hooks do not see pull requests. Write the title and description to a file outside the
 repository, run `python3 .githooks/privacy_check.py pull-request FILE`, and publish exactly that
-text. This does the same two steps.
+text. This does the same two steps, but accepts the link to the Claude project that Claude adds.
 
 Limits:
 

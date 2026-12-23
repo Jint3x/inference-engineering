@@ -163,13 +163,14 @@ class PrivacyCheck(unittest.TestCase):
 
     def test_pull_request_text(self):
         text = self.root.parent / "pull.md"
-        for leak in LEAKS.values():
+        chat = "https://claude" + ".ai/chat/0123456789abc"
+        for leak in [chat, *(leak for name, leak in LEAKS.items() if name != "claude link")]:
             text.write_text(f"Title\n\n# {leak}\n")
             result = self.check("pull-request", str(text))
             self.assertEqual(result.returncode, 1)
             self.assertNotIn(leak, result.stderr)
         self.claude_says(None)
-        text.write_text("Title\n\n# Thanks\n")
+        text.write_text(f"Title\n\n# Thanks\n{LEAKS['claude link']}\n")
         key = self.request_key(self.check("pull-request", str(text)).stderr)
         self.check("verdict", key, "clean")
         self.assertEqual(self.check("pull-request", str(text)).returncode, 0)
@@ -178,8 +179,8 @@ class PrivacyCheck(unittest.TestCase):
 
     def test_pull_request_event(self):
         event = self.root.parent / "event.json"
-        for title, body, code in (("Fine", None, 0), ("Fine", "Fine", 0), (LEAKS["email"], None, 1),
-                                  ("Fine", f"Hi\n{LEAKS['claude link']}", 1)):
+        for title, body, code in (("Fine", None, 0), ("Fine", LEAKS["claude link"], 0), (LEAKS["email"], None, 1),
+                                  ("Fine", f"Hi\n{LEAKS['phone']}", 1)):
             event.write_text(json.dumps({"pull_request": {"title": title, "body": body}}))
             result = self.check("scan-event", str(event))
             self.assertEqual(result.returncode, code, result.stderr)
