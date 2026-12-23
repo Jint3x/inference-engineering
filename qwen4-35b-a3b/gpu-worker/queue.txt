@@ -1,2 +1,3 @@
 # <minutes allowed> <script> [arguments]
 90 ninfer-all/run.py
+80 exllamav3/run.py
