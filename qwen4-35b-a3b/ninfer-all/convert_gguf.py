@@ -29,6 +29,7 @@ def shell(command, **options):
 
 
 os.makedirs(WORK)
+shell(f"{sys.executable} -m pip install -q gguf")
 shell(f"curl -sSL https://github.com/iamwavecut/ninfer-all/archive/refs/tags/{TAG}.tar.gz | tar xz -C {WORK}")
 source = glob.glob(f"{WORK}/ninfer-all-*")[0]
 config = snapshot_download("Qwen/Qwen4-35B-A3B", allow_patterns=["*.json", "tokenizer-compat/*"],

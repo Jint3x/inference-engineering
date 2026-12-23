@@ -1,9 +1,10 @@
-"""Compare NInfer-all setups on two T4 cards: layer split, tensor parallelism, drafting, two copies.
+"""Compare NInfer-all setups on two T4 cards: layer split, tensor parallelism, drafting, one copy a card.
 
     python run.py [setup ...] [--repeats N]      no setup names = all of them
 """
 
 import argparse
+import glob
 import threading
 
 from bench_client import decode, fetch_long_text, parallel, prefill
@@ -14,11 +15,13 @@ LIBRARIES = f"{ENGINE}/deb13/usr/lib/x86_64-linux-gnu"
 FILES = {
     "table": ("WaveCut/Qwen4-35B-A3B-ngram-table-NInfer-all", "Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer"),
     "q4": ("WaveCut/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-NInfer-all", "Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer"),
+    "iq3": (None, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer"),  # Made by convert_gguf.py.
     "iq2": ("WaveCut/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-NInfer-all", "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-ninfer-v3.ninfer"),
 }
 SPLIT = ["--devices", "0,1"]
 TENSOR = [*SPLIT, "--tensor-parallel"]
 COPIES = ["--copies", "0;1"]
+SHORT = ["--max-context", "8192"]
 NONE = ["--spec", "none"]
 MTP = ["--spec", "mtp", "--draft-tokens", "3", "--draft-min-p", "0.5"]
 DFLASH = ["--spec", "dflash2", "--draft-tokens", "6", "--draft-min-p", "0.6"]
@@ -56,24 +59,35 @@ SETUPS = {
     "layers-dflash6": ("q4", SPLIT + LONG + DFLASH, drafting),
     "tensor-parallel": ("q4", TENSOR + MANY + NONE, many),
     "layers-parallel": ("q4", SPLIT + MANY + NONE, many),
-    "copies-iq2-mtp3": ("iq2", COPIES + ["--max-context", "8192"] + MTP, drafting),
-    "copies-iq2-parallel": ("iq2", COPIES + ["--max-context", "8192", "--max-concurrency", "4"] + NONE, many),
+    "copies-iq3-none": ("iq3", COPIES + SHORT + NONE, drafting),
+    "copies-iq3-mtp3": ("iq3", COPIES + SHORT + MTP, drafting),
+    "copies-iq3-parallel": ("iq3", COPIES + SHORT + ["--max-concurrency", "4"] + NONE, many),
+    "copies-iq2-mtp3": ("iq2", COPIES + SHORT + MTP, drafting),
+    "copies-iq2-parallel": ("iq2", COPIES + SHORT + ["--max-concurrency", "4"] + NONE, many),
 }
+
+
+def path(key):
+    repo, name = FILES[key]
+    attached = glob.glob(f"/kaggle/input/**/{name}", recursive=True)
+    return f"{MODELS}/{name}" if repo else (attached or [f"/kaggle/input/{name}"])[0]
+
 
 names = options.setups or list(SETUPS)
 shell("which zstd || (apt-get update -qq; apt-get install -y -qq zstd) 2>&1 | tail -1")
 shell(f"test -d {ENGINE}/ninfer || zstd -dc $(find /kaggle/input -name eng.tar.zst) | tar x -C /tmp; ls {ENGINE}/ninfer")
-needed = ["table", *dict.fromkeys(SETUPS[name][0] for name in names)]
+needed = [key for key in ["table", *dict.fromkeys(SETUPS[name][0] for name in names)] if FILES[key][0]]
 downloads = {key: threading.Thread(target=fetch, args=FILES[key]) for key in needed}
 for key in needed:
     downloads[key].start()
 downloads["table"].join()
 for name in names:
     model, arguments, work = SETUPS[name]
-    downloads[model].join()
-    command = [f"{ENGINE}/ninfer/ninfer-serve", f"{MODELS}/{FILES[model][1]}",
-               "--ngram-table", f"{MODELS}/{FILES['table'][1]}", "--kv-dtype", "int8", "--no-prefix-reuse",
-               "--port", "8080", "--model-id", "m", "--log-level", "debug", *arguments]
+    if model in downloads:
+        downloads[model].join()
+    command = [f"{ENGINE}/ninfer/ninfer-serve", path(model), "--ngram-table", path("table"),
+               "--kv-dtype", "int8", "--no-prefix-reuse", "--port", "8080", "--model-id", "m",
+               "--log-level", "debug", *arguments]
     measure(name, command, work, env={"LD_LIBRARY_PATH": LIBRARIES})
 shell("grep -hiE 'exchange|transport|route|split|stage|peer|expert' log-tensor-none.txt | cut -c1-300 | head -60")
 say("finished")

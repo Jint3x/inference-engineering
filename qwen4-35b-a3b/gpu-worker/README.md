@@ -9,5 +9,5 @@ without queueing again.
 - Each experiment gets its own output folder and its own time limit.
 - The session ends at a `stop` line, after 12 minutes with nothing to do, or after 6 hours.
 
-The Kaggle notebook needs a T4 x2 accelerator, internet access, and the output of the notebook that
-packs the NInfer-all release (see `../ninfer-all/`) as a data source.
+The Kaggle notebook needs a T4 x2 accelerator, internet access, and the outputs of two CPU
+notebooks as data sources: `../ninfer-all/pack_engine.py` and `../ninfer-all/convert_gguf.py`.

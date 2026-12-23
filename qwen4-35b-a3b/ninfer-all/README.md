@@ -7,7 +7,7 @@ cards and can split Qwen4-35B-A3B over two GPUs in two ways:
 - **tensor**: both cards work on every layer and exchange partial results.
 
 `run.py` compares both with and without drafting (MTP and DFlash2) and with 1, 4 and 8 requests at
-once. It also tests one smaller IQ2_S model copy per card. The main quantization is ISTA-DASLab
+once. It also tests one smaller model copy per card. The main quantization is ISTA-DASLab
 GSQ-RCO Q4_K_S.
 
 ## Status

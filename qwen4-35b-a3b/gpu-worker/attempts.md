@@ -9,3 +9,4 @@ minutes and submitted again.
 | 08:52 | qwen4-p2-ninfer v2 | same | never started, cancelled 08:57 |
 | 09:01 | qwen4-p2-worker v1 | image that ran on 8 December | never started, cancelled 09:08 |
 | 09:08 | qwen4-p2-worker v2 | no accelerator setting, only `enable_gpu` | never started, cancelled 09:15 |
+| 09:18 | qwen4-p2-worker v3 | same as v2, limit raised to 6 minutes | never started, cancelled 09:25 |
