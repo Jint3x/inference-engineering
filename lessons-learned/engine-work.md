@@ -45,7 +45,12 @@ Several harmless things change the last digits, and MiniCPM5 then picks other ex
 - Make reference values in one piece. Ours were made in pieces of 4,096 tokens, which looked like a bug and cost an hour.
 
 - **Any tiny change moves MiniCPM5's KL by about 0.001**, up or down. Equal variants gave 0.0405, 0.0408 and 0.0417 on the same text.
-  One test can't show a loss of that size, so use several texts. **Confirmed.**
+  One test can't show a loss of that size, so use several texts. On answers in agent conversations (480 places), even differences
+  below 0.002 can't be told from chance. **Confirmed.**
+- **The usual error margin is too small here.** Flipped experts carry on through the text, so neighbouring places aren't
+  independent. Measure a harmless change, such as rounding to 12 bits, and use its effect as the yardstick. **Confirmed.**
+- **Say which places count.** On tool results and user text the KL was 20 times higher than on answers (0.62 against 0.027), and it
+  jumped with every change. Leave those places out. **Confirmed.**
 
 ## Reading memory faster
 
@@ -61,7 +66,7 @@ Several harmless things change the last digits, and MiniCPM5 then picks other ex
 
 ## Check early whether an idea already exists
 
-Four ideas for a new algorithm were looked up before much was built, and the main part of all four had been published.
+Five ideas for a new algorithm were looked up before much was built, and the main parts of all five had been published.
 One was carrying rounding errors through attention weights, which is known under
 another name, systematic sampling.
 
@@ -84,8 +89,9 @@ another name, systematic sampling.
 - Two models at once don't fit in 15 GB, and a forgotten background run kills the next one. Look with `pgrep` first.
 - A full disk cut off a model file without an error. Check its size or read it back.
 - A buffer sized for the experts was too small for the first, dense layer. It gave wrong results only with 1,024 tokens at a
-  time. Test every layer type with the largest batch.
+  time. Test every layer type with the largest batch, and compare the model's inner states, not only the speed.
 - `llama-quantize` picks Q5_K for some tensors by itself, and that has no fast kernel in our builds. Use a tensor type file.
+- An environment variable that is set but empty still counts as set. Leave it out to switch something off.
 - Don't name a setting `TEMP`: other programs read that variable as a folder.
 - `--special` in llama-server breaks chat answers.
 - Programs copied from project storage are no longer executable. Run `chmod +x`, or a script waits for a server that never starts.
