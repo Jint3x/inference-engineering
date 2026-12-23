@@ -115,6 +115,20 @@ Requests at the same time, total tokens/s for all of them:
 - `graph_check.py` shows that llama.cpp replays recorded CUDA graphs for nearly every token, so launching GPU steps one
   by one from the slow CPU is not what limits decode.
 
+## Results with UD-Q5_K_XL
+
+Same table, session and measurements, with unsloth's UD-Q5_K_XL (27.8 GB), the largest version that was tried.
+
+| Setting | Prefill 512 / 4K / 16K | Decode code / prose / chat | Drafts accepted | Peak memory per GPU (MiB) |
+|---|---|---|---|---|
+| `layer` | 926 / 1,358 / 1,320 | 49.2 / 49.2 / 49.1 | - | 13,707 / 13,457 |
+| `tensor` | 997 / 1,190 / 1,143 | 52.3 / 52.6 / 53.0 | - | 14,159 / 14,159 |
+| `layer-mtp2` | 867 / 1,095 / 1,039 | 74.0 / 46.2 / 46.5 | 91% / 37% / 38% | 13,721 / 14,325 |
+| `tensor-mtp2` | 887 / 1,032 / 1,020 | 69.9 / 48.9 / 52.0 | 88% / 44% / 50% | 14,765 / 14,765 |
+
+Without drafting it is as fast as Q4_K_S, which is 30% smaller. It leaves little memory for longer contexts: with 40K
+tokens of context, `tensor-mtp2` already uses 14.8 of the 15.4 thousand MiB.
+
 ## Dry runs
 
 The dry run used one repeat of 512 prompt tokens and 32 written tokens, so its speeds only show that the script works:
