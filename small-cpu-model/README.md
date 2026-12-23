@@ -45,3 +45,4 @@ MiniCPM5 was chosen on 2026-12-23 for further work, and CPU experiments moved fr
 - `engine-comparison/`: ik_llama.cpp, OpenVINO, ONNX Runtime and LiteRT-LM against llama.cpp, and drafting in ik_llama.cpp
 - `agent-check/`: 20 agent-style tasks. Solved in two passes: MiniCPM5 36 of 40, LFM3 35, Nanbeige 31 in about three times
   the time
+- `other-engines/`: MiniCPM5 on ik_llama.cpp with drafting, better attention and agent conversations, compared with OpenVINO and SGLang
