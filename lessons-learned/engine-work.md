@@ -44,6 +44,30 @@ Several harmless things change the last digits, and MiniCPM5 then picks other ex
   layers together. **Confirmed.**
 - Make reference values in one piece. Ours were made in pieces of 4,096 tokens, which looked like a bug and cost an hour.
 
+- **Any tiny change moves MiniCPM5's KL by about 0.001**, up or down. Equal variants gave 0.0405, 0.0408 and 0.0417 on the same text.
+  One test can't show a loss of that size, so use several texts. **Confirmed.**
+
+## Reading memory faster
+
+- **The CPU's own fetching ahead stops at every 4 KB.** Old keys and values, read in order from many places, came at 21 to 28 GB/s, and
+  a plain read got 40 and more. Fetching 2 KB ahead by hand, one line at a time next to the work, made it 35% faster. Fetching
+  4 KB in one burst brought almost nothing.
+- **Reading four places at once depends on the pass.** In our engine it is 4 to 6% faster for one token per pass, and 3 to 6% slower
+  from 3 tokens on.
+- **Bigger prompt batches help only some engines.** 1,024 tokens instead of 512 gave our engine about 12%, and llama.cpp nothing.
+- **Old keys in 8 bits with one scale per token lose quality**, because a few columns are much larger than the rest. Values in 8
+  bits are fine but brought no speed. **Measured once.**
+- The rest is **confirmed**, measured in turns.
+
+## Check early whether an idea already exists
+
+Four ideas for a new algorithm were looked up before much was built, and the main part of all four had been published.
+One was carrying rounding errors through attention weights, which is known under
+another name, systematic sampling.
+
+- **Do:** search for the principle and not for your own name of it. **Confirmed.** Notes: project storage,
+  `small-cpu-model/novelty-checks/`.
+
 ## Drafting: check it against another engine
 
 - **Give a drafter the block size it was trained with.** DSpark was trained on 7 tokens. Asked for 6, it gave 4.6 accepted tokens
@@ -64,6 +88,7 @@ Several harmless things change the last digits, and MiniCPM5 then picks other ex
 - `llama-quantize` picks Q5_K for some tensors by itself, and that has no fast kernel in our builds. Use a tensor type file.
 - Don't name a setting `TEMP`: other programs read that variable as a folder.
 - `--special` in llama-server breaks chat answers.
+- Programs copied from project storage are no longer executable. Run `chmod +x`, or a script waits for a server that never starts.
 - Look into a file before describing it. Notes said that our 4-bit model uses trellis codes, but only its last layer does.
 - **Confirmed.** More: [our own engine][engine].
 
