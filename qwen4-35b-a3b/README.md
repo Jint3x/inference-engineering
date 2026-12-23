@@ -3,13 +3,12 @@
 Goal: run [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) as fast as possible on Kaggle's free machine
 with two Tesla T4 GPUs (16 GB each, no BF16 or FP8 support), at a quality close to the original model.
 
-**Best result so far:** no llama.cpp speeds yet. The first GPU run started on 2026-12-23 at about 09:54 UTC and is
-still going. The link between the GPUs is measured.
+**Best llama.cpp result so far:** none yet. The first GPU run was stopped because of a mistake in the test script.
 
 ## Shared rules
 
 - Main version: [GSQ-RCO Q4_K_S](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF), 19.4 GB on the
-  GPUs. The n-gram table (21.8 GB) stays on disk.
+  GPUs. The n-gram table (11.5 or 21.8 GB) is kept in main memory: read from disk, it slows everything down.
 - All engines are measured with the same client and prompts, from the client's clock: prompt speed at 512, 4K, 16K
   and 32K tokens, writing speed on a code, a prose and a chat prompt, and 1, 4 and 8 requests at once.
 
@@ -19,7 +18,7 @@ still going. The link between the GPUs is measured.
 |---|---|---|
 | [gpu-link](gpu-link/) | How fast do the two GPUs exchange data? | done: 9.9 GB/s, 26 µs for a small copy |
 | [llamacpp-build](llamacpp-build/) | llama.cpp built for the T4, with NCCL | built, not yet run on a GPU |
-| [llamacpp-split-modes](llamacpp-split-modes/) | Which way of splitting the model over two GPUs is fastest? | running |
-| [llamacpp-one-copy-per-gpu](llamacpp-one-copy-per-gpu/) | Is one full copy per GPU better than a split? | runs after the split modes |
+| [llamacpp-split-modes](llamacpp-split-modes/) | Which way of splitting the model over two GPUs is fastest? | next GPU session |
+| [llamacpp-one-copy-per-gpu](llamacpp-one-copy-per-gpu/) | Is one full copy per GPU better than a split? | next GPU session |
 
 `tools/` holds code that several experiments share.

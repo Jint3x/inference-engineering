@@ -1,16 +1,20 @@
 """Run a full copy of Qwen4-35B-A3B on each T4, so that nothing crosses between the GPUs.
 
-Measures one copy alone, then both copies at the same time. Writes /kaggle/working/one_copy.json. Needs
-bench/bench_client.py and tools/llamacpp.py beside it.
+Measures one copy alone, then both copies at the same time. Writes one_copy.json to the current folder.
+Uses bench/bench_client.py and tools/llamacpp.py.
 """
 
 import argparse
 import concurrent.futures
 import json
+import sys
 import traceback
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parents[1] / "tools"))
 
 from bench_client import decode, fetch_long_text, parallel, prefill, request
-from llamacpp import MTP, WORK, GpuWatch, Server, fetch, log, version
+from llamacpp import MTP, GpuWatch, Server, fetch, log
 
 NO_CACHE = {"cache_prompt": False}
 # name: extra server arguments. The context is short because the model nearly fills the card.
@@ -49,13 +53,14 @@ def main():
     parser.add_argument("--quant", default="IQ3_XXS")
     args = parser.parse_args()
 
-    results = {"engine": fetch(args.quant), "version": version(), "quant": args.quant, "settings": {}}
+    fetch(args.quant)
+    results = {"quant": args.quant, "settings": {}}
     long_text = fetch_long_text()
     for name, arguments in SETTINGS.items():
         entry = {"arguments": arguments} | run(name, arguments, args.quant, long_text)
         results["settings"][name] = entry
         log(f"one copy per GPU, {name}: {entry.get('error') or entry['gpus']}")
-        (WORK / "one_copy.json").write_text(json.dumps(results, indent=1))
+        Path("one_copy.json").write_text(json.dumps(results, indent=1))
 
 
 if __name__ == "__main__":

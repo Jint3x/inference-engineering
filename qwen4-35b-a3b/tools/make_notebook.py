@@ -36,7 +36,7 @@ def main():
     cells = [cell(CONTAINER)]
     cells += [write_cell(path) for path in [*args.file, *(Path(command[0]) for command in commands)]]
     # "|| true": a script that fails must not keep the later ones from running.
-    cells += [cell(f"!cd /tmp && python -u {' '.join([Path(command[0]).name, *command[1:]])} || true")
+    cells += [cell(f"!cd /kaggle/working && python -u /tmp/{' '.join([Path(command[0]).name, *command[1:]])} || true")
               for command in commands]
     notebook = {
         "cells": cells, "nbformat": 4, "nbformat_minor": 4,

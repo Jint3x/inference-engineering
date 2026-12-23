@@ -1,0 +1,3 @@
+# <minutes allowed> <script> [arguments]
+100 llamacpp-split-modes/sweep.py --minutes 80
+45 llamacpp-one-copy-per-gpu/one_copy.py

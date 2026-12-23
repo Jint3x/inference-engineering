@@ -1,38 +1,48 @@
 """Try ways of splitting Qwen4-35B-A3B over two T4s with llama.cpp, on short measurements.
 
-Writes /kaggle/working/split_modes.json after every setting, so a crash keeps earlier results. Needs
-bench/bench_client.py and tools/llamacpp.py beside it, and uses the output of the notebook
-jint3x/qwen4-llamacpp-build when that is attached.
+Writes split_modes.json to the current folder after every setting, so a crash keeps earlier results. Uses
+bench/bench_client.py, tools/llamacpp.py and the output of the notebook jint3x/qwen4-llamacpp-build.
 """
 
 import argparse
 import json
+import sys
 import time
 import traceback
+from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parents[1] / "tools"))
 
 from bench_client import decode, fetch_long_text, parallel, prefill, request
-from llamacpp import COMMON, MTP, WORK, GpuWatch, Server, fetch, log, version
+from llamacpp import COMMON, DFLASH2, MTP, TABLES, GpuWatch, Server, fetch, log, table_to_memory
 
-ONE_USER = ["-c", "40960", "-np", "1"]
-EIGHT_USERS = ["-c", "40960", "-np", "8"]
+LARGE_BATCH = ["-b", "2048", "-ub", "2048"]
 
-# name: (extra server arguments, extra environment)
+
+def setting(split, *arguments, users=1, build="ours", **environment):
+    return {"arguments": ["-sm", split, "-c", "40960", "-np", str(users), *arguments],
+            "users": users, "build": build, "environment": environment}
+
+
 SETTINGS = {
-    "layer": (["-sm", "layer", *ONE_USER], {}),
-    "tensor": (["-sm", "tensor", *ONE_USER], {}),
-    "tensor-p2p": (["-sm", "tensor", *ONE_USER], {"GGML_CUDA_P2P": "1"}),
-    "tensor-mtp2": (["-sm", "tensor", *ONE_USER, *MTP, "2"], {}),
-    "layer-mtp2": (["-sm", "layer", *ONE_USER, *MTP, "2"], {}),
-    "tensor-ub2048": (["-sm", "tensor", *ONE_USER, "-b", "2048", "-ub", "2048"], {}),
-    "layer-ub2048": (["-sm", "layer", *ONE_USER, "-b", "2048", "-ub", "2048"], {}),
-    "tensor-np8": (["-sm", "tensor", *EIGHT_USERS], {}),
-    "layer-np8": (["-sm", "layer", *EIGHT_USERS], {}),
-    "tensor-mtp1": (["-sm", "tensor", *ONE_USER, *MTP, "1"], {}),
-    "tensor-mtp3": (["-sm", "tensor", *ONE_USER, *MTP, "3"], {}),
+    "layer": setting("layer"),
+    "tensor": setting("tensor"),
+    "tensor-no-nccl": setting("tensor", build="official"),
+    "tensor-no-nccl-p2p": setting("tensor", build="official", GGML_CUDA_P2P="1"),
+    "layer-mtp2": setting("layer", *MTP, "2"),
+    "tensor-mtp2": setting("tensor", *MTP, "2"),
+    "layer-dflash7": setting("layer", *DFLASH2, "7"),
+    "tensor-dflash7": setting("tensor", *DFLASH2, "7"),
+    "layer-ub2048": setting("layer", *LARGE_BATCH),
+    "tensor-ub2048": setting("tensor", *LARGE_BATCH),
+    "layer-8-users": setting("layer", users=8),
+    "tensor-8-users": setting("tensor", users=8),
+    "layer-mtp1": setting("layer", *MTP, "1"),
+    "layer-mtp3": setting("layer", *MTP, "3"),
 }
 
 
-def measure(base, name, long_text, quick):
+def measure(base, name, users, long_text, quick):
     extra = {"cache_prompt": False}
     result = {}
     request(base, "Say hello.", 16, extra)  # the first request is slower: it sets up the GPU graphs
@@ -40,11 +50,12 @@ def measure(base, name, long_text, quick):
         if quick:
             result["prefill"] = prefill(base, long_text, (512,), 1, extra)
             result["decode"] = decode(base, 32, 1, extra)
-        elif name.endswith("np8"):
-            result["parallel"] = parallel(base, (1, 4, 8), 256, extra)
+        elif users > 1:
+            result["parallel"] = parallel(base, (1, 4, users), 256, extra)
         else:
             result["prefill"] = prefill(base, long_text, (512, 4096), 3, extra)
             result["prefill"] |= prefill(base, long_text, (16384,), 1, extra)
+            log(f"{name}: {summary(result)}")
             result["decode"] = decode(base, 256, 1, extra)
     return result | {"gpus": watch.summary()}
 
@@ -57,36 +68,45 @@ def summary(result):
     return " | ".join(parts)
 
 
+def run(name, args, long_text):
+    chosen = SETTINGS[name]
+    entry = dict(chosen)
+    server = Server(name, args.quant, chosen["arguments"], chosen["environment"], build=args.build or chosen["build"])
+    try:
+        with server:
+            entry["load_seconds"] = server.load_seconds
+            log(f"{name}: server ready after {server.load_seconds} s")
+            if args.table != "IQ4_NL":
+                entry["table_seconds"] = table_to_memory(args.table)
+            entry |= measure(server.base, name, chosen["users"], long_text, args.quick)
+        log(f"{name}: {summary(entry)} | {entry['gpus']}")
+    except Exception:  # a setting that llama.cpp rejects is a result too
+        entry["error"] = traceback.format_exc(limit=2)
+        entry["log_tail"] = server.tail()
+        log(f"{name} failed\n{entry['error']}\n{entry['log_tail']}")
+    return entry
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("only", nargs="*", help="settings to run, default all")
     parser.add_argument("--quant", default="Q4_K_S")
+    parser.add_argument("--table", choices=TABLES, default="IQ4_NL")
+    parser.add_argument("--build", choices=("ours", "official"), help="use this llama.cpp build for every setting")
     parser.add_argument("--minutes", type=float, default=75, help="start no new setting after this long")
     parser.add_argument("--quick", action="store_true", help="tiny measurements, to test this script on a CPU")
-    parser.add_argument("--only", nargs="*", help="settings to run, default all")
     args = parser.parse_args()
 
     begin = time.monotonic()
-    build = fetch(args.quant)
+    fetch(args.quant, args.table)
     long_text = fetch_long_text()
-    results = {"engine": build, "version": version(), "quant": args.quant, "common": COMMON, "settings": {}}
+    results = {"quant": args.quant, "table": args.table, "common": COMMON, "settings": {}}
     for name in args.only or SETTINGS:
         if time.monotonic() - begin > args.minutes * 60:
             log(f"out of time, skipped {name} and later settings")
             break
-        arguments, environment = SETTINGS[name]
-        entry = {"arguments": arguments, "environment": environment}
-        server = Server(name, args.quant, arguments, environment)
-        try:
-            with server:
-                entry["load_seconds"] = server.load_seconds
-                entry |= measure(server.base, name, long_text, args.quick)
-            log(f"{name}: {summary(entry)} | {entry['gpus']}")
-        except Exception:  # a setting that llama.cpp rejects is a result too
-            entry["error"] = traceback.format_exc(limit=2)
-            entry["log_tail"] = server.tail()
-            log(f"{name} failed\n{entry['error']}\n{entry['log_tail']}")
-        results["settings"][name] = entry
-        (WORK / "split_modes.json").write_text(json.dumps(results, indent=1))
+        results["settings"][name] = run(name, args, long_text)
+        Path("split_modes.json").write_text(json.dumps(results, indent=1))
 
 
 if __name__ == "__main__":
