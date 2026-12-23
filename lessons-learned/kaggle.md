@@ -2,11 +2,12 @@
 
 Run names are explained in [runs.md](runs.md).
 
-## T4 x2 runs start after 21 to 26 minutes in the queue
+## T4 x2 runs start after 21 to 31 minutes in the queue
 
 CPU runs start in about 4 seconds, T4 x2 runs do not. On 2026-12-23 ten runs were cancelled after 5 to 10 minutes and
-none had started. The four that were left alone all started: `qwen4-p2-worker` v4 after 25 minutes, `qwen4-p1-run1` v3
-after 24, `qwen4-p1-worker` v1 after 26 and `qwen4-p2-worker` v5 after 21.
+none had started. All nine that were left alone started: `qwen4-p2-worker` v4 to v8, `qwen4-p1-run1` v3,
+`qwen4-p1-worker` v1 and the two agent runs on Qwen4. The waits in the afternoon (27 to 31 minutes) were a little longer
+than in the morning (21 to 26).
 
 - **Do:** wait 40 minutes before calling a run stuck. Other users report hours, so this can change.
 - **Don't bother with:** an older container image, or leaving out the accelerator setting. Runs with and without it
@@ -47,7 +48,9 @@ lists, including lines pushed to the branch later. A broken script can be fixed 
 - **Do:** only add lines at the end, because the worker counts lines. Give each line its own time limit.
 - **Do:** save results after every step, not at the end.
 - **Watch out:** the 25-hour GPU limit is checked when a run starts, not when a line is added to a running worker.
-- **Confirmed**, used by `qwen4-p2-worker` v4 and v5 and `qwen4-p1-worker` v1. More: [worker][worker].
+- **Do:** leave out the `stop` line after a risky test. In `qwen4-p2-worker` v8 a fix ran 5 minutes after the failure. v6
+  and v7 had ended, and each fix cost another wait of about half an hour.
+- **Confirmed**, used by `qwen4-p2-worker` v4 to v8 and `qwen4-p1-worker` v1. More: [worker][worker].
 
 ## A finished run can have an empty log
 
@@ -57,6 +60,65 @@ survived. The part of the log we have was copied while it ran.
 - **Do:** write the output to a file in `/kaggle/working` too, which the newer worker does.
 - **Do:** delete models that are no longer needed. That session had over 100 GB in `/tmp`, and a full disk is the
   suspected cause. **Guess**, nobody has checked it.
+
+## Which files survive the end of a run
+
+| How the run ended | Files in `/kaggle/working` | Seen in |
+|---|---|---|
+| its own process was killed | kept | `agent-runs-test-dies` v1 |
+| Kaggle's time limit | kept | `agent-runs-test-kaggle` v1 |
+| stopped by hand | kept | `agent-harness-trial` v1 |
+| "Canceled by backend" | lost, only the log was left | `agent-container-check` v1 |
+
+- **Do:** upload results during long runs. A notebook can write to a private Kaggle dataset without a key (`kagglehub`),
+  but it can't read that dataset back in the same run. List the files and compare sizes instead.
+- One run each, so **measured once**. More: [agent workflow][agentruns].
+
+## Never try Docker, Podman, runc or udocker
+
+Kaggle ended `agent-container-check` v1 after about 100 seconds with "Canceled by backend", seconds after udocker tried
+`runc`. The cause is not known, and other runs were not affected. Docker can't work there anyway, because namespaces are
+blocked. It does work in our own cloud containers. More: [container check][check].
+
+## One reader is slow, 24 are fast
+
+Files from Hugging Face or attached to the notebook look slow when one program reads them from start to end. In
+`qwen4-p2-worker` v5 the engine read the attached IQ3_XXS at 20 MB/s, and no server started within 7 minutes.
+
+| Source, CPU machines | 1 reader | 24 readers |
+|---|---|---|
+| Hugging Face | 75 MB/s | 500 to 900 MB/s |
+| attached notebook output or dataset | 170 to 200 MB/s | about 700 MB/s |
+
+- **Do:** read with about 24 connections in pieces of 256 MiB. More didn't help, because the four CPU threads are busy then.
+- **Do:** load into memory. `/tmp` and `/kaggle/working` take only about 220 MB/s. A memory file (`os.memfd_create`)
+  isn't bound by the 14 GB of `/dev/shm`, and other programs can open it.
+- `hf_xet` in its fast mode reached only 271 MB/s, and `pip install -U huggingface_hub` breaks other packages in Kaggle's
+  image. `curl` needs no install.
+- **Result:** Qwen4 was ready after 66 and 68 seconds instead of 11 minutes (`qwen4-p2-worker` v8).
+- **Confirmed.** More: [fast start][fast].
+
+## After an error, stop the other downloads
+
+In `qwen4-p2-worker` v7 the engine had refused to start, but the script went on downloading the n-gram table. The machine
+ran out of memory, and that crash hid the real error. The first guess about the cause was wrong, because nobody had a log.
+The real one was small: NInfer-all opens only files whose name ends in `.ninfer`.
+
+- **Do:** stop everything when one part fails, and print the server's log and the memory in use. **Confirmed.**
+
+## Attaching a large private copy can take very long
+
+44 GB, CPU notebooks. All this time the notebook counts as running, and none of its code runs:
+
+| Copy | First time | Second time |
+|---|---|---|
+| Kaggle Model (`qwen4-fast-start-cpu` v7, v8) | 9 minutes | not after 80 minutes |
+| Kaggle Dataset (`qwen4-fast-start-dataset` v1, v2) | 19 minutes | 3 seconds |
+
+- **Do:** attach a new dataset once in a CPU notebook before a GPU run uses it. Not tried on a GPU machine yet.
+- **Do:** check `kaggle kernels pull -m` after starting. A model version that Kaggle still processes is left out without
+  any error (`qwen4-fast-start-cpu` v6).
+- **Measured once** each. More: [fast start][fast].
 
 ## GPU hours count while the run is going
 
@@ -85,6 +147,7 @@ notebook prints nothing, the call hangs until the connection times out, about a 
 | What | Where it hit us | What to do |
 |---|---|---|
 | A writable home folder | ExLlamaV3 in `qwen4-p2-worker` v4: Triton could not create its cache | point caches to `/tmp` |
+| Namespaces, mounts, systemd, `/dev/kvm` | `agent-container-check` v1 | run agents as normal Linux users. Landlock works and can limit them to one port |
 | `nvidia-smi` on CPU machines | `qwen4-p1-dry-run` v1 crashed | check that it exists, so scripts can be tried without a GPU |
 | A new glibc (it has 2.39) | NInfer-all needs 2.41 | bundle Debian 13's, see [NInfer-all][nin] |
 | Space in `/kaggle/working` (20 GB) | - | put models in `/tmp` |
@@ -93,6 +156,9 @@ notebook prints nothing, the call hangs until the connection times out, about a 
 Output of another notebook is mounted in a subfolder such as `/kaggle/input/notebooks/<owner>/<notebook>/`, not directly
 in `/kaggle/input/`. The IQ3_XXS setups in `qwen4-p2-worker` v4 failed on that. Search with `/kaggle/input/**/<file>`.
 
-[att]: https://github.com/Jint3x/inference-engineering/blob/9c49ed9/qwen4-35b-a3b/gpu-worker/attempts.md
+[att]: https://github.com/Jint3x/inference-engineering/blob/affc83a/qwen4-35b-a3b/gpu-worker/attempts.md
 [worker]: https://github.com/Jint3x/inference-engineering/blob/9c49ed9/qwen4-35b-a3b/gpu-worker/README.md
 [nin]: https://github.com/Jint3x/inference-engineering/blob/9c49ed9/qwen4-35b-a3b/ninfer-all/README.md
+[fast]: https://github.com/Jint3x/inference-engineering/blob/affc83a/qwen4-35b-a3b/fast-start/README.md
+[check]: https://github.com/Jint3x/inference-engineering/blob/61364d7/agent-harnesses/container-check/README.md
+[agentruns]: https://github.com/Jint3x/inference-engineering/blob/61364d7/agent-harnesses/agent-runs/README.md

@@ -9,33 +9,36 @@ links to where the details are.
 | [kaggle.md](kaggle.md) | before starting anything on Kaggle |
 | [measuring.md](measuring.md) | before writing a benchmark or comparing two numbers |
 | [gpu-two-t4.md](gpu-two-t4.md) | before running a model on Kaggle's T4 x2 machine |
-| [cpu-small-models.md](cpu-small-models.md) | before running a small model on Kaggle's CPU machine |
+| [cpu-small-models.md](cpu-small-models.md) | before running a small model on a CPU |
+| [coding-agents.md](coding-agents.md) | before running OpenCode or Claude Code against our own model |
 
-Last updated: 2026-12-23, 12:10 UTC.
+Last updated: 2026-12-23, 18:00 UTC.
 
 ## The ten that cost the most, or would have
 
-1. **Wait 40 minutes for a T4 x2 machine.** Ten runs were cancelled after 5 to 10 minutes. All four that were left
-   alone started, after 21 to 26 minutes. [Details](kaggle.md#t4-x2-runs-start-after-21-to-26-minutes-in-the-queue)
-2. **Check that the model is on the GPU before measuring.** llama.cpp falls back to the CPU without an error, and
-   that used up a 40-minute GPU session. [Details](gpu-two-t4.md#llamacpp-silently-ran-on-the-cpu-ld_library_path-was-overwritten)
+1. **Wait 40 minutes for a T4 x2 machine.** Ten runs were cancelled after 5 to 10 minutes. All nine that were left
+   alone started, after 21 to 31 minutes. [Details](kaggle.md#t4-x2-runs-start-after-21-to-31-minutes-in-the-queue)
+2. **Append to `LD_LIBRARY_PATH`, and check that the model is on the GPU.** Replacing it hid the GPU driver twice. The first
+   time llama.cpp ran on the CPU without an error, for a whole 40-minute session.
+   [Details](gpu-two-t4.md#llamacpp-silently-ran-on-the-cpu-ld_library_path-was-overwritten)
 3. **Keep Qwen4's n-gram table in memory.** From disk, prefill was up to 8 times slower.
    [Details](gpu-two-t4.md#the-n-gram-table-must-be-in-memory)
-4. **Drafting results with the table on disk were wrong.** On prose, MTP looked slower than no drafting (47 against 53
-   tokens/s). With the table in memory it is faster (79 against 70).
+4. **Remove the bottleneck before comparing settings.** With the table on disk, drafting looked slower on prose than no
+   drafting (47 against 53 tokens/s). In memory it is faster (79 against 70).
    [Details](measuring.md#one-slow-part-can-reverse-a-comparison)
-5. **Don't reuse prompts between servers while something is read from disk.** The first server pays, the later ones
-   look fast. [Details](measuring.md#the-first-server-warms-the-cache-for-the-next-one)
-6. **`--timeout` is in seconds.** Two runs were given 60 and 40 seconds and produced nothing.
-   [Details](kaggle.md#cancelled-can-mean-that-the-time-limit-was-too-short)
-7. **Queue once, run many experiments.** A worker session takes new work while it runs.
-   [Details](kaggle.md#one-session-can-run-many-experiments)
-8. **Save a log file yourself, and delete models you are done with.** One session came back with an empty log.
-   [Details](kaggle.md#a-finished-run-can-have-an-empty-log)
-9. **Run a baseline in every CPU notebook.** The same model and engine gave 23, 15.7, 15.0 and 12.2 tokens/s in four
-   runs. [Details](measuring.md#kaggle-hands-out-different-cpus-and-the-same-cpu-varies-too)
-10. **Drafting is not automatically faster.** On 2 CPU cores, every drafter made things slower.
-    [Details](cpu-small-models.md#drafting-makes-small-models-slower-on-2-cores)
+5. **Load big files into memory with 24 connections.** Qwen4 was ready after 66 seconds instead of 11 minutes.
+   [Details](kaggle.md#one-reader-is-slow-24-are-fast)
+6. **Never try Docker, Podman, runc or udocker on Kaggle.** Kaggle ended a run seconds after such a test.
+   [Details](kaggle.md#never-try-docker-podman-runc-or-udocker)
+7. **Queue once, run many experiments, and keep the session alive after a risky test.** Each new GPU session costs about
+   half an hour of waiting. [Details](kaggle.md#one-session-can-run-many-experiments)
+8. **Measure at the context length you will use.** MiniCPM5 fell from 19 tokens/s to 5 in its first agent runs.
+   [Details](measuring.md#measure-at-the-context-length-you-will-use)
+9. **Take variants in turns, with a baseline in every session.** Our containers change speed by up to 1.7 times within
+   minutes, and Kaggle hands out different CPUs.
+   [Details](measuring.md#our-containers-change-speed-within-minutes-take-variants-in-turns)
+10. **Leave memory for the agents' first start.** Two OpenCode agents next to Qwen4 filled the memory and were killed.
+    [Details](coding-agents.md#opencodes-first-start-takes-75-seconds-and-15-gb)
 
 ## How sure a lesson is
 

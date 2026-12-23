@@ -1,8 +1,10 @@
-# Small models on Kaggle's CPU machine
+# Small models on a CPU
 
-Run names are explained in [runs.md](runs.md). The machine has 2 cores with 4 threads and AVX2, without AVX-512 or VNNI.
+Run names are explained in [runs.md](runs.md). Two kinds of machine: Kaggle's has 2 cores with 4 threads and AVX2, without
+AVX-512 or VNNI. Our own cloud container has 4 cores with AVX-512, VNNI and AMX, and 15 GB of memory. Since the afternoon of
+2026-12-23 the work happens in the container, with MiniCPM5-15B-A2.5B as the chosen model.
 
-## Engines tuned for newer CPUs lose here
+## Engines tuned for newer CPUs lose on Kaggle
 
 LFM3-1.7B decode in `cpu-p2-engines` v1: ik_llama.cpp 19.3 tokens/s, llama.cpp 15.7, ONNX Runtime 11.2, LiteRT-LM 10.4,
 OpenVINO 4.9.
@@ -27,7 +29,11 @@ LFM3 from 34.8 to 62.8 tokens/s prefill and from 12.2 to 14.9 decode.
 All drafters tried in `cpu-p1-baselines` v1 were slower than none: LFM3 fell from 21 to at most 14 tokens/s, Nanbeige
 from 5 to 6 down to 3. ik_llama.cpp showed no clear gain in a container either. LFM3 has a second problem: part of its
 state can't be rolled back, so a partly rejected draft makes the engine compute accepted tokens again (read in the
-source, not timed). **Confirmed** for these models. More: [baselines][base], [drafting tests][draft].
+source, not timed). **Confirmed** for these models.
+
+With 4 cores and faster memory it can pay off: MiniCPM5 with DSpark on our own engine writes code at 58 to 67 tokens/s
+instead of 40 to 42, but gains nothing on chat and stories. In plain llama.cpp the same drafter made it slower (13 and 16
+against 20 and 21). More: [baselines][base], [drafting tests][draft].
 
 ## The fast MiniCPM5 file costs quality
 
@@ -42,14 +48,59 @@ moves further away from the Q8_0 version (`cpu-p1-tuned` v3):
 - **Do:** weigh 13% more speed against that, and run the agent tasks on both before switching.
 - The same happened with LFM3's output layer in Q4_0: faster, but only 88.9% the same top token.
 
-## LFM3 handles tools but not coding
+## MiniCPM5 solves the coding tasks, LFM3 and Nanbeige mostly don't
 
-In the first round of `cpu-p2-agent-check` v1, LFM3-1.7B solved 16 of 20 tasks: all 4 tool calls, 8 of 9 agent tasks, all
-4 reasoning tasks, and none of the 3 coding tasks. Two coding tasks ran into the 9,000-token limit and took 12 minutes
-each. Its model card also advises against complex coding.
+The same 20 tasks, two passes in our containers. Both passes together:
 
+| | LFM3-1.7B | MiniCPM5-15B-A2.5B | Nanbeige4.3-3B |
+|---|---|---|---|
+| Solved | 35 of 40 | 36 of 40 | 31 of 40 |
+| Coding tasks | 3 of 6 | 6 of 6 | 2 of 6 |
+| Minutes, pass 1 and 2 | 29, 24 | 32, 21 | 82, 91 |
+
+This corrects the first version of this lesson, which said after one round on Kaggle that LFM3 can't code at all (0 of 3).
+
+- **A faster model isn't done sooner.** LFM3 decodes twice as fast as MiniCPM5 and writes twice as many tokens.
 - **Do:** set a token limit for thinking models on slow machines, or one stuck task takes most of the time.
-- One round only, so **measured once**. More: [agent check][agent].
+- Twenty small tasks of our own: a gap of one or two means nothing. **Confirmed** for coding and for Nanbeige's time. More:
+  [agent check][agent].
+
+## llama.cpp slows down a lot at agent context lengths
+
+MiniCPM5 gave 16 to 19 tokens/s on an empty context and about 5 at 7,700 tokens, seen in three containers. The cause is
+llama.cpp's flash attention on the CPU. A build with rewritten attention gave 14.9 against 5.5 at 7,680 tokens, back to back.
+
+- **Do:** use the newest build in project storage, `small-cpu-model/llama-cpp-speed/bin/`, with `-np 1`.
+- **Do:** start Nanbeige with `-fa off` (5.0 against 2.9 tokens/s at 3,000 tokens). LFM3 hardly changes.
+- The slowdown is **confirmed**, the size of the gain was **measured once**. More: [agent runs][dock2], [agent check][agent].
+
+## Memory speed is the ceiling
+
+One MiniCPM5 token reads 1.25 to 1.5 GB of weights, and the container reads 50 to 60 GB/s in good moments. That allows about
+36 to 45 tokens/s without drafting. Better arithmetic doesn't change that, reading better does:
+
+- fetching weights 4 to 8 KB ahead and using 2 MB pages took llama.cpp from 21.7 to about 27 tokens/s,
+- reading four places at once took ik_llama.cpp from 25 to 30,
+- our own engine with smaller weights reaches 40 to 42, at a quality loss (KL about 0.035) no worse than the official
+  Q4_K_M (0.043).
+
+On Kaggle's Broadwell machine the same limit holds LFM3 at about 23.5 tokens/s. **Confirmed.** More:
+[AVX-512 kernels][avx512], [other engines][other], project storage: `small-cpu-model/custom-engine/`.
+
+## MiniCPM5 can send empty lists in tool calls
+
+It writes lists the Python way, `['Mia', 'Tom']`, and llama-server's parser sometimes turned that into an empty list. Two of
+nine tasks failed on it. It doesn't always happen: the run on Kaggle solved 19 of 20 with the same parser.
+
+- **Do:** use the llama.cpp build in project storage from 16:34 UTC on 2026-12-23 or later: no empty list in 33 replays.
+- openbmb also advises `--min-p 0`, because llama-server's default of 0.05 can lead to endless repetition. Not tested here.
+
+## Running out of memory in a 15 GB container
+
+- llama-server with `-c 32768` ran out of memory after 16 tasks with Nanbeige. Add `--cache-ram 0`.
+- SGLang needs about twice the model's size while loading, so MiniCPM5 did not fit.
+- ik_llama.cpp reserves the drafter's whole window. `-cd 1024` cut the time per draft from 32 to between 13 and 17 ms.
+- **Confirmed.** More: [agent check][agent], [other engines][other].
 
 ## Give every server its own port
 
@@ -59,6 +110,9 @@ fixed in the script.
 
 [eng]: https://github.com/Jint3x/inference-engineering/blob/287122f/small-cpu-model/engine-comparison/README.md
 [draft]: https://github.com/Jint3x/inference-engineering/blob/287122f/small-cpu-model/engine-comparison/results/container-drafting.md
-[agent]: https://github.com/Jint3x/inference-engineering/blob/287122f/small-cpu-model/agent-check/README.md
+[agent]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/agent-check/README.md
 [avx]: https://github.com/Jint3x/inference-engineering/blob/bdd2e22/small-cpu-model/avx2-kernels/README.md
 [base]: https://github.com/Jint3x/inference-engineering/blob/bdd2e22/small-cpu-model/llama-cpp-baselines/README.md
+[dock2]: https://github.com/Jint3x/inference-engineering/blob/6b2c04e/agent-harnesses/minicpm5-docker-c2/README.md
+[avx512]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/avx512-kernels/README.md
+[other]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/other-engines/README.md
