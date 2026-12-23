@@ -1,10 +1,11 @@
 """Compare NInfer-all setups on two T4 cards: layer split, tensor parallelism, drafting, one copy a card.
 
-    python run.py [setup ...] [--repeats N]      no setup names = all of them
+    python run.py [setup ...] [--repeats N] ["--extra=ENGINE OPTIONS"]      no setup names = all of them
 """
 
 import argparse
 import glob
+import shlex
 import threading
 
 from bench_client import decode, fetch_long_text, parallel, prefill
@@ -31,6 +32,7 @@ MANY = ["--max-context", "8192", "--max-concurrency", "8"]
 parser = argparse.ArgumentParser()
 parser.add_argument("setups", nargs="*")
 parser.add_argument("--repeats", type=int, default=1)
+parser.add_argument("--extra", default="", help="engine options added to every setup")
 options = parser.parse_args()
 long_text = fetch_long_text()
 
@@ -70,7 +72,7 @@ SETUPS = {
 def path(key):
     repo, name = FILES[key]
     attached = glob.glob(f"/kaggle/input/**/{name}", recursive=True)
-    return f"{MODELS}/{name}" if repo else (attached or [f"/kaggle/input/{name}"])[0]
+    return attached[0] if attached and not repo else f"{MODELS}/{name}"
 
 
 names = options.setups or list(SETUPS)
@@ -87,7 +89,8 @@ for name in names:
         downloads[model].join()
     command = [f"{ENGINE}/ninfer/ninfer-serve", path(model), "--ngram-table", path("table"),
                "--kv-dtype", "int8", "--no-prefix-reuse", "--port", "8080", "--model-id", "m",
-               "--log-level", "debug", *arguments]
+               "--log-level", "debug", *arguments, *shlex.split(options.extra)]
     measure(name, command, work, env={"LD_LIBRARY_PATH": LIBRARIES})
-shell("grep -hiE 'exchange|transport|route|split|stage|peer|expert' log-tensor-none.txt | cut -c1-300 | head -60")
+for name in names:
+    shell(f"grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-{name}.txt | cut -c1-300 | head -12")
 say("finished")

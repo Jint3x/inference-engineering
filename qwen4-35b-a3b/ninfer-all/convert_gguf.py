@@ -1,4 +1,6 @@
-"""Convert the GSQ-RCO IQ3_XXS model for NInfer-all (free CPU notebook, no GPU needed).
+"""Convert the GSQ-RCO IQ3_XXS model for NInfer-all (no GPU needed).
+
+    python convert_gguf.py [output folder]
 
 IQ3_XXS is small enough for one copy per T4, and its model card reports no loss against the original
 model. Nobody has published it for NInfer-all. The converter keeps every matrix in its GGUF format.
@@ -18,7 +20,8 @@ from huggingface_hub import hf_hub_download, snapshot_download
 BUILD = "IQ3_XXS"
 TAG = "2026-12-23.1"
 WORK = "/tmp/convert"
-OUT = f"/kaggle/working/Qwen4-35B-A3B-GSQ-RCO-{BUILD}-ninfer-v3.ninfer"
+FOLDER = sys.argv[1] if len(sys.argv) > 1 else "/kaggle/working"
+OUT = f"{FOLDER}/Qwen4-35B-A3B-GSQ-RCO-{BUILD}-ninfer-v3.ninfer"
 GGUF = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
 start = time.time()
 
@@ -29,6 +32,7 @@ def shell(command, **options):
 
 
 os.makedirs(WORK)
+os.makedirs(FOLDER, exist_ok=True)
 shell(f"{sys.executable} -m pip install -q gguf")
 shell(f"curl -sSL https://github.com/iamwavecut/ninfer-all/archive/refs/tags/{TAG}.tar.gz | tar xz -C {WORK}")
 source = glob.glob(f"{WORK}/ninfer-all-*")[0]
@@ -42,4 +46,4 @@ shell(f"{sys.executable} -m tools.convert --model {config} --recipe qwen3_8_flas
       f" --components text,mtp --source gguf={model} --source ngram={table} --device cpu"
       f" --rows-per-chunk 65536 --name qwen4-35b-a3b --proposal --out {OUT}", cwd=source)
 shell(f"{sys.executable} -m tools.artifact.inspect {OUT} | head -60", cwd=source)
-shell("ls -la /kaggle/working; sha256sum /kaggle/working/*.ninfer")
+shell(f"ls -la {FOLDER}; sha256sum {OUT}")
