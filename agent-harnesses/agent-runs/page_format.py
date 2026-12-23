@@ -62,9 +62,9 @@ def convert(path, settings, alone):
     run = {
         "id": page_id,
         "title": name["task"],
-        "experiment": name["tasks"],
+        "experiment": settings.get("experiment") or name["tasks"],
         "case": name["task"],
-        "repeat": int(name["attempt"]),  # `traces.py publish` goes on counting from the runs on the page instead
+        "repeat": int(name["attempt"]),  # `traces.py publish` changes it if the page already has this repeat
         "agent": {"name": name["harness"], "version": settings.get("harness", "").removeprefix(name["harness"]).strip() or None},
         "model": {"name": name["model"], "settings": model_settings(settings)},
         "started_at": utc(int(started)),

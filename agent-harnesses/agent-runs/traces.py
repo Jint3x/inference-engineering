@@ -150,7 +150,9 @@ def require_known_page(tools):
 
 
 def number_repeats(runs, page):
-    """Count runs of the same case with the same agent and model across the whole page. A run that is there keeps its number."""
+    """Keep the repeat that the run was started with, unless the page has it for the same case, agent and model. Then take the next one.
+
+    A run that is already on the page keeps the number it has there."""
     index = json.loads((page / PAGE_INDEX).read_text()) if (page / PAGE_INDEX).is_file() else []
     given = {entry["id"]: entry["repeat"] for entry in index}
 
@@ -165,7 +167,8 @@ def number_repeats(runs, page):
             run["repeat"] = given[run["id"]]
         else:
             numbers = earlier.setdefault(group(run, run["model"]["name"]), [])
-            run["repeat"] = max([len(numbers), *numbers]) + 1
+            if run["repeat"] in numbers:
+                run["repeat"] = max([len(numbers), *numbers]) + 1
             numbers.append(run["repeat"])
 
 

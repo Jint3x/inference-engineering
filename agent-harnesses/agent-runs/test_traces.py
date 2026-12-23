@@ -56,7 +56,7 @@ def refuses(action, *arguments):
 
 def test_format(folder):
     runs = {run["case"]: run for run in page_format.convert_run(folder)}
-    assert all(run["status"] == case for case, run in runs.items())
+    assert all(run["status"] == case and run["experiment"] == "date-bugs" for case, run in runs.items())
     limit = runs["limit"]
     assert limit["id"] == f"{RUN}_limit_a1_t1" and limit["steps"][0]["text"] == "Fix it" and limit["duration_s"] == 61
     assert limit["steps"][1]["error"] == "File not found" and "cut off" in limit["steps"][2]["error"]
@@ -91,16 +91,16 @@ def test_scan():
 
 
 def test_repeats(page):
-    """Repeats go on counting from the page, and a run that is there keeps its number."""
+    """A repeat that is taken gets the next number, and a run that is on the page keeps its own."""
     def run(page_id, **changes):
         return {"id": page_id, "experiment": "pyfix", "case": "a", "agent": {"name": "opencode", "version": "1"}, "model": {"name": "m"}, "repeat": 1, **changes}
 
     (page / "data").mkdir(parents=True)
     on_page = [{**run("one"), "model": "m"}, {**run("two"), "model": "m"}, {**run("other", repeat=7), "model": "n"}]
     (page / traces.PAGE_INDEX).write_text(json.dumps(on_page))
-    runs = [run("two"), run("new"), run("newer"), run("another", case="b"), run("updated", agent={"name": "opencode", "version": "2"})]
+    runs = [run("two"), run("new"), run("newer"), run("another", case="b"), run("updated", agent={"name": "opencode", "version": "2"}), run("planned", repeat=9)]
     traces.number_repeats(runs, page)
-    assert [item["repeat"] for item in runs] == [1, 3, 4, 1, 1]
+    assert [item["repeat"] for item in runs] == [1, 3, 4, 1, 1, 9]
 
 
 PAGE_README = ["# Page"]
@@ -213,7 +213,7 @@ def test_delete(folder, page):
 with tempfile.TemporaryDirectory() as work:
     run_folder = Path(work) / RUN
     run_folder.mkdir()
-    (run_folder / "run.json").write_text(json.dumps({"run": RUN, "state": "finished", "tasks": ["limit", "completed"]}))
+    (run_folder / "run.json").write_text(json.dumps({"run": RUN, "state": "finished", "experiment": "date-bugs"}))
     for name, lines in TRACES.items():
         (run_folder / name).write_text("\n".join(lines))
     test_format(run_folder)

@@ -129,8 +129,8 @@ $PY traces.py delete RUN           # cannot be undone
 | Page | From |
 |---|---|
 | title, case | task |
-| experiment | task set |
-| repeat | the next number for this experiment, case, agent with its version, and model, counted over the whole page. The try in the name is not used |
+| experiment | `experiment` in `run.json`, otherwise the task set |
+| repeat | the try in the name. If the page already has it for the same experiment, case, agent version and model, the next free number |
 | tags | harness, model, task set, container, agent |
 | status completed | the agent ended by itself, whether or not it solved the task |
 | status limit | stopped at the time limit |
