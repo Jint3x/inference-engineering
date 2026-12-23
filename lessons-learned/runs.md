@@ -1,0 +1,113 @@
+# Runs
+
+Times are UTC. Runs are named after their Kaggle notebook and version. The notebooks are private. "Project storage" is
+the project's shared folder, which is not on GitHub.
+
+## GPU runs (T4 x2)
+
+| Run | When (2026-12-23) | What it was for | What happened | More |
+|---|---|---|---|---|
+| `qwen4-gpu-link` v1, v2, v3 | 08:34 to 08:54 | speed of the link between the GPUs | never started, cancelled after 6 to 9 minutes. v2 was an unwanted second copy made by our start script | [lesson][k-queue], project storage: `qwen4-35b-a3b/gpu-attempts/part1.md` |
+| `qwen4-p2-ninfer` v1, v2 | 08:44 to 08:57 | first NInfer-all test | never started, cancelled after 5 to 8 minutes | [attempts][att] |
+| `qwen4-p2-worker` v1, v2, v3 | 09:01 to 09:25 | same, now as a worker session. Tried an older image and no accelerator setting | never started, cancelled after 6 to 7 minutes. The settings made no difference | [attempts][att] |
+| `qwen4-p1-run1` v1, v2 | 09:10 to 09:24 | first llama.cpp test | never started, cancelled after 6 to 7 minutes | project storage: `qwen4-35b-a3b/gpu-attempts/part1.md` |
+| `qwen4-p2-worker` v4 | queued 09:25, ran 09:50 to about 10:40 | NInfer-all in several setups, then ExLlamaV3 | **first run to start.** NInfer-all numbers are good, but most were taken with the n-gram table on disk. The IQ3_XXS setups and all 9 ExLlamaV3 setups failed. Log came back empty | [results][nin], [saved log][ninlog], [lesson: table][g-table], [lesson: empty log][k-log] |
+| `qwen4-p1-run1` v3 | queued 09:29, ran 09:54 to 10:34 | GPU link, then llama.cpp split modes | the link test is valid. llama.cpp ran on the CPU by mistake (9 tokens/s prefill), so it was stopped | [link results][link], [lesson][g-cpu], project storage: `qwen4-35b-a3b/part1-logs/` |
+| `qwen4-p1-worker` v1 | queued 10:38, ran 11:05 to about 13:22 | llama.cpp: split and drafting setups with Q4_K_S, IQ3_XXS and UD-Q5_K_XL, then one copy per GPU | finished after 137 minutes. Only `tensor-dflash7` crashed. MTP drafting with layer split was best for one request | [results][split], [one copy per GPU][copies], [lesson: crash][g-dflash] |
+| `qwen4-p2-worker` v5 | queued 11:21, ran 11:42 to 13:41 | the best NInfer-all setups three times, IQ3_XXS copies, ExLlamaV3 again | stopped on request. The Q4_K_S repeats are the numbers to use. IQ3_XXS gave no speeds: its file was read at 20 MB/s and no server started within 7 minutes. ExLlamaV3 was dropped, its fixes are untested | [results][nin5], [lesson][m-reverse], [lesson: slow reading][k-readers] |
+| `qwen4-p2-worker` v6 | queued 14:10, ran from about 14:37 | first test of the fast start | failed: `libcuda.so.1` not found, because the script replaced `LD_LIBRARY_PATH` | [attempts][att2], [lesson][g-cpu] |
+| `qwen4-p2-worker` v7 | queued 14:49, ran from about 15:20 | same, with that fixed | failed: the engine refused the file, the downloads went on, and the machine ran out of memory | [lesson][k-stop] |
+| `qwen4-p2-worker` v8 | queued 15:23, ran 15:54 to 16:05 | same, without a `stop` line | failed at first like v7, fixed 5 minutes later in the same session. **Server ready after 66 and 68 seconds** | [results][fast] |
+| `20261223-1640_qwen4-35b-q4ks_opencode_medium_c1` | queued 16:11, ran 16:40 to 16:46 | first coding agent on Qwen4: one OpenCode agent, task `add-job-retries` | **solved, 10 of 10 hidden checks**, in about 4 minutes. 92 seconds of that were idle | project storage: `agent-traces/`, [lesson][a-first] |
+| `20261223-1723_qwen4-35b-q4ks_opencode_medium_c1` | queued about 16:55, ran 17:23 to 17:30 | two agents at once, `add-job-retries` and `fix-sales-report` | failed: memory was full and both agents were killed after two answers each. 0 of 10 on both, which says nothing about the model | project storage: `agent-traces/`, [lesson][a-first] |
+
+## CPU runs for the GPU work
+
+| Run | What it was for | What happened | More |
+|---|---|---|---|
+| `qwen4-llamacpp-build` v1 | build llama.cpp for the T4 with NCCL | failed after 4 minutes: `nvml.h` missing | [build notes][build] |
+| `qwen4-llamacpp-build` v2 | same | worked, about 45 minutes. The programs need `libcuda.so.1`, so they start only on GPU machines | [build notes][build], [lesson][g-build] |
+| `qwen4-p1-dry-run` v1 | try the llama.cpp script without a GPU | failed: `nvidia-smi` does not exist on CPU machines | [lesson][k-cpu] |
+| `qwen4-p1-dry-run` v2, v5 | same, fixed | worked. v5 showed that the smaller n-gram table loads with `--ple` | project storage: `qwen4-35b-a3b/part1-logs/` |
+| `qwen4-p2-worker-cpu` v1 | test the worker's downloads and installs | stopped on purpose at 09:24 | [worker][worker] |
+| `qwen4-p2-iq3xxs` v1 | convert IQ3_XXS for NInfer-all | failed in the converter: Python package `gguf` missing | [lesson][g-gguf] |
+| `qwen4-p2-iq3xxs` v2 | same, with `gguf` installed | worked | [script][conv] |
+| `qwen4-fast-start-cpu` v1 | how fast files arrive from each source | worked. One reader is slow, 24 are fast. The disk writes 220 MB/s | [results][fast], [lesson][k-readers] |
+| `qwen4-fast-start-cpu` v5, v6 | load both files into memory | v5 worked. In v6 the attached Kaggle Model was missing without an error, because Kaggle was still processing it | [results][fast], [lesson][k-attach] |
+| `qwen4-fast-start-cpu` v7, v8 | the same from a private Kaggle Model | v7 waited 9 minutes for Kaggle to attach it. v8 had not begun after 80 minutes | [lesson][k-attach] |
+| `qwen4-fast-start-dataset` v1, v2 | the same from a private Kaggle Dataset | attached after 19 minutes the first time and 3 seconds the second | [lesson][k-attach] |
+
+## Coding agents
+
+The two runs with Qwen4 are in the GPU table. "Container" means our own cloud container, not Kaggle.
+
+| Run | Where | What it was for | What happened | More |
+|---|---|---|---|---|
+| `agent-harness-trial` v1 | Kaggle CPU | do Claude Code and OpenCode work with LFM3-1.7B? | yes. Both fixed a bug, in 167 and 312 seconds. Stopped by hand after that | [results][trial] |
+| `agent-container-check` v1 | Kaggle CPU | what can be installed and run? | **ended by Kaggle after about 100 seconds**, "Canceled by backend", seconds after udocker tried `runc` | [results][check], [lesson][k-docker] |
+| `agent-runs-test-dies` v1 | Kaggle CPU | are files kept when the process is killed? | yes | [lesson][k-survive] |
+| `agent-runs-test-kaggle` v1 | Kaggle CPU | the same at Kaggle's time limit | yes | [lesson][k-survive] |
+| `agent-runs-test-limits` v1 | Kaggle CPU | do our own time limits work? | yes | [workflow][agentruns] |
+| `agent-setup-install` v2, `agent-setup-restore` v1 | Kaggle CPU | is it worth packing the agent's tools? | no: 75 seconds to install, 76 to unpack | [results][setup] |
+| `agent-setup-big-files` v1 | Kaggle CPU | speed of attached datasets | 230 to 245 MB/s with one reader, about 390 with four | [results][setup] |
+| `20261223-1341_minicpm5-15b-fast_opencode_pyfix_c1` | container | MiniCPM5 with OpenCode in Docker, a bug fix | solved in 350 seconds, but at only 4.8 tokens/s | [results][dock1], [lesson][c-long] |
+| `20261223-1342_minicpm5-15b-fast_opencode_pyfunc_c2`, `20261223-1355_…` | container | same, a small function, two tries | solved twice, 353 and 404 seconds, 5.2 tokens/s | [results][dock2] |
+| `20261223-1421_minicpm5-15b-fast_opencode_pyfunc_c2`, `20261223-1430_…` | container | same task on the llama.cpp build with faster attention | solved twice, 351 and 258 seconds, 13.3 and 17.0 tokens/s | [results][dock2], [lesson][c-long] |
+
+## Small models on CPU
+
+Kaggle notebooks. Since 13:19 on 2026-12-23 these experiments run in our own containers instead, where they have no run
+names. Their results are in [small-cpu-model][small].
+
+| Run | Machine | What it was for | What happened | More |
+|---|---|---|---|---|
+| `cpu-p1-baselines` v1 | EPYC 7B12 | stock llama.cpp, four models, with and without drafters | worked. LFM3 fastest at 23.1 tokens/s, every drafter slower than none | [results][base] |
+| `cpu-p1-avx2-kernel` | Broadwell | first rewritten kernel (Q4_0) against stock | worked. LFM3 15.0 to 19.4 tokens/s | [results][avx] |
+| `cpu-p2-engines` v1 | Broadwell | five engines on the same models | worked, except one answer check: a reused port was still blocked | [results][eng], [lesson][c-port] |
+| `cpu-p1-tuned` v1, v2 | - | both rewritten kernels against stock, three models | no results: time limits of 60 and 40 seconds, set by mistake | [lesson][k-timeout] |
+| `cpu-p1-tuned` v3 | Broadwell | same, with a 3-hour limit | finished. LFM3 12.2 to 14.9 tokens/s, MiniCPM5 7.3 to 8.3 with the fast file, which loses more quality than the official one | [lesson][c-fast], notebook log |
+| `cpu-p2-agent-check` v1 | Broadwell | 20 agent-style tasks on three models | stopped by hand when the CPU tests moved to our containers. LFM3 16 of 20, MiniCPM5 19 of 20, Nanbeige 8 of the 12 it reached | [results][agent2], [lesson][c-coding] |
+
+[att]: https://github.com/Jint3x/inference-engineering/blob/9c49ed9/qwen4-35b-a3b/gpu-worker/attempts.md
+[nin]: https://github.com/Jint3x/inference-engineering/blob/9c49ed9/qwen4-35b-a3b/ninfer-all/README.md
+[ninlog]: https://github.com/Jint3x/inference-engineering/blob/9c49ed9/qwen4-35b-a3b/ninfer-all/logs/worker-v4-first-pass.log
+[worker]: https://github.com/Jint3x/inference-engineering/blob/9c49ed9/qwen4-35b-a3b/gpu-worker/README.md
+[conv]: https://github.com/Jint3x/inference-engineering/blob/9c49ed9/qwen4-35b-a3b/ninfer-all/convert_gguf.py
+[link]: https://github.com/Jint3x/inference-engineering/blob/99c6191/qwen4-35b-a3b/gpu-link/README.md
+[split]: https://github.com/Jint3x/inference-engineering/blob/affc83a/qwen4-35b-a3b/llamacpp-split-modes/README.md
+[build]: https://github.com/Jint3x/inference-engineering/blob/99c6191/qwen4-35b-a3b/llamacpp-build/README.md
+[base]: https://github.com/Jint3x/inference-engineering/blob/bdd2e22/small-cpu-model/llama-cpp-baselines/README.md
+[avx]: https://github.com/Jint3x/inference-engineering/blob/bdd2e22/small-cpu-model/avx2-kernels/README.md
+[eng]: https://github.com/Jint3x/inference-engineering/blob/287122f/small-cpu-model/engine-comparison/README.md
+[nin5]: https://github.com/Jint3x/inference-engineering/blob/affc83a/qwen4-35b-a3b/ninfer-all/README.md
+[copies]: https://github.com/Jint3x/inference-engineering/blob/affc83a/qwen4-35b-a3b/llamacpp-one-copy-per-gpu/README.md
+[att2]: https://github.com/Jint3x/inference-engineering/blob/affc83a/qwen4-35b-a3b/gpu-worker/attempts.md
+[fast]: https://github.com/Jint3x/inference-engineering/blob/affc83a/qwen4-35b-a3b/fast-start/README.md
+[agent2]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/agent-check/README.md
+[small]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/README.md
+[trial]: https://github.com/Jint3x/inference-engineering/blob/61364d7/agent-harnesses/kaggle-trial/README.md
+[check]: https://github.com/Jint3x/inference-engineering/blob/61364d7/agent-harnesses/container-check/README.md
+[agentruns]: https://github.com/Jint3x/inference-engineering/blob/61364d7/agent-harnesses/agent-runs/README.md
+[setup]: https://github.com/Jint3x/inference-engineering/blob/61364d7/agent-harnesses/setup-time/README.md
+[dock1]: https://github.com/Jint3x/inference-engineering/blob/4ec42ab/agent-harnesses/docker-trial/README.md
+[dock2]: https://github.com/Jint3x/inference-engineering/blob/6b2c04e/agent-harnesses/minicpm5-docker-c2/README.md
+[k-readers]: kaggle.md#one-reader-is-slow-24-are-fast
+[k-stop]: kaggle.md#after-an-error-stop-the-other-downloads
+[k-attach]: kaggle.md#attaching-a-large-private-copy-can-take-very-long
+[k-docker]: kaggle.md#never-try-docker-podman-runc-or-udocker
+[k-survive]: kaggle.md#which-files-survive-the-end-of-a-run
+[a-first]: coding-agents.md#opencodes-first-start-takes-75-seconds-and-15-gb
+[c-long]: cpu-small-models.md#llamacpp-slows-down-a-lot-at-agent-context-lengths
+[k-queue]: kaggle.md#t4-x2-runs-start-after-21-to-31-minutes-in-the-queue
+[k-log]: kaggle.md#a-finished-run-can-have-an-empty-log
+[k-cpu]: kaggle.md#what-kaggles-machines-lack
+[k-timeout]: kaggle.md#cancelled-can-mean-that-the-time-limit-was-too-short
+[g-table]: gpu-two-t4.md#the-n-gram-table-must-be-in-memory
+[g-cpu]: gpu-two-t4.md#llamacpp-silently-ran-on-the-cpu-ld_library_path-was-overwritten
+[g-dflash]: gpu-two-t4.md#what-does-not-work-together
+[g-build]: gpu-two-t4.md#building-and-packing-engines
+[g-gguf]: gpu-two-t4.md#building-and-packing-engines
+[m-reverse]: measuring.md#one-slow-part-can-reverse-a-comparison
+[c-port]: cpu-small-models.md#give-every-server-its-own-port
+[c-fast]: cpu-small-models.md#the-fast-minicpm5-file-costs-quality
+[c-coding]: cpu-small-models.md#minicpm5-solves-the-coding-tasks-lfm3-and-nanbeige-mostly-dont
