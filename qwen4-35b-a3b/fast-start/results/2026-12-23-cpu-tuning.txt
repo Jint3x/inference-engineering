@@ -1,0 +1,68 @@
+# qwen4-fast-start-cpu v3: what limits downloads into memory (AMD EPYC 7B12, 4 CPUs)
+populate fresh memfd 8 GiB, small pages: 2802 MB/s, 8.6 GB in 3.1 s; own user 0.0 sys 9.6 CPU-s; machine user 2% sys 81% softirq 0% idle 17% steal 0%
+populate memfd 8 GiB again (memory used before), small: 3207 MB/s, 8.6 GB in 2.7 s; own user 0.0 sys 8.6 CPU-s; machine user 1% sys 81% softirq 0% idle 18% steal 0%
+populate memfd 8 GiB, huge asked: 3179 MB/s, 8.6 GB in 2.7 s; own user 0.0 sys 8.6 CPU-s; machine user 1% sys 81% softirq 0% idle 18% steal 0%
+populate anonymous 24 GiB, huge asked: 19356 MB/s, 25.8 GB in 1.3 s; own user 0.0 sys 4.9 CPU-s; machine user 1% sys 92% softirq 0% idle 6% steal 1%
+populate anonymous 24 GiB, huge asked, again: 21376 MB/s, 25.8 GB in 1.2 s; own user 0.0 sys 4.4 CPU-s; machine user 1% sys 92% softirq 0% idle 6% steal 0%
+16 long ranges to nothing: 829 MB/s, 8.3 GB in 10.1 s; own user 8.5 sys 15.5 CPU-s; machine user 22% sys 15% softirq 30% idle 33% steal 1%
+16x128 MiB pieces to nothing: 603 MB/s, 6.6 GB in 10.9 s; own user 9.1 sys 13.3 CPU-s; machine user 22% sys 12% softirq 24% idle 41% steal 0%
+16x128 MiB pieces to memory file: 572 MB/s, 6.3 GB in 11.0 s; own user 7.9 sys 22.0 CPU-s; machine user 19% sys 37% softirq 17% idle 26% steal 0%
+same memory file, overwritten: 601 MB/s, 6.6 GB in 11.0 s; own user 9.0 sys 18.0 CPU-s; machine user 22% sys 24% softirq 22% idle 32% steal 0%
+12x512 MiB pieces to memory file: 588 MB/s, 6.5 GB in 11.0 s; own user 6.4 sys 22.6 CPU-s; machine user 16% sys 36% softirq 19% idle 29% steal 0%
+24x256 MiB pieces to memory file: 702 MB/s, 7.7 GB in 11.0 s; own user 9.2 sys 26.1 CPU-s; machine user 23% sys 44% softirq 19% idle 15% steal 0%
+16x128, AES-128: 594 MB/s, 6.4 GB in 10.9 s; own user 8.1 sys 22.2 CPU-s; machine user 19% sys 36% softirq 18% idle 26% steal 0%
+16 long ranges to nothing: 831 MB/s, 8.4 GB in 10.1 s; own user 8.6 sys 15.8 CPU-s; machine user 21% sys 14% softirq 30% idle 34% steal 0%
+16x128 MiB pieces to nothing: 609 MB/s, 6.7 GB in 11.0 s; own user 9.6 sys 13.7 CPU-s; machine user 22% sys 12% softirq 24% idle 42% steal 0%
+16x128 MiB pieces to memory file: 585 MB/s, 6.4 GB in 11.0 s; own user 8.3 sys 22.0 CPU-s; machine user 20% sys 35% softirq 17% idle 27% steal 0%
+same memory file, overwritten: 608 MB/s, 6.7 GB in 11.0 s; own user 9.0 sys 18.2 CPU-s; machine user 21% sys 23% softirq 22% idle 34% steal 0%
+12x512 MiB pieces to memory file: 582 MB/s, 6.4 GB in 11.0 s; own user 6.5 sys 22.4 CPU-s; machine user 16% sys 33% softirq 21% idle 31% steal 0%
+24x256 MiB pieces to memory file: 683 MB/s, 7.5 GB in 11.0 s; own user 9.1 sys 25.3 CPU-s; machine user 22% sys 42% softirq 18% idle 18% steal 0%
+16x128, AES-128: 590 MB/s, 6.5 GB in 11.0 s; own user 8.5 sys 22.4 CPU-s; machine user 20% sys 36% softirq 18% idle 26% steal 1%
+
+# v4: fast_start.py with a stand-in server that reads the model file once (connections, piece in MiB)
+[start 8.9 s] engine unpacked
+=== 16 128
+[start 2.6 s] engine unpacked
+[start 46.5 s] model in memory, 22.5 GB
+[start 57.1 s] model on the cards
+[start 91.4 s] n-gram table in memory, 21.8 GB: ready
+cpu user/sys/softirq/idle [32, 37, 10, 17]
+model read once 9.8
+=== 24 256
+[start 1.5 s] engine unpacked
+[start 37.6 s] model in memory, 22.5 GB
+[start 45.1 s] model on the cards
+[start 75.8 s] n-gram table in memory, 21.8 GB: ready
+cpu user/sys/softirq/idle [29, 40, 11, 19]
+model read once 7.0
+=== 32 256
+[start 2.7 s] engine unpacked
+[start 38.7 s] model in memory, 22.5 GB
+[start 46.0 s] model on the cards
+[start 75.9 s] n-gram table in memory, 21.8 GB: ready
+cpu user/sys/softirq/idle [29, 41, 11, 19]
+model read once 6.9
+=== 32 512
+[start 1.1 s] engine unpacked
+[start 36.3 s] model in memory, 22.5 GB
+[start 43.5 s] model on the cards
+[start 103.0 s] n-gram table in memory, 21.8 GB: ready
+cpu user/sys/softirq/idle [19, 54, 9, 18]
+model read once 7.0
+=== 24 1024
+[start 1.5 s] engine unpacked
+[start 51.2 s] model in memory, 22.5 GB
+[start 137.9 s] model on the cards
+[start 168.3 s] n-gram table in memory, 21.8 GB: ready
+cpu user/sys/softirq/idle [22, 29, 6, 44]
+model read once 12.1
+model ok True
+table ok True
+
+# v5: first read of whole files into memory
+Hugging Face, 24 connections into memory: 16.1 GB in 32.3 s, 498 MB/s, idle 26% iowait 0%
+/kaggle/input/notebooks, 24 readers into memory, first read: 15.7 GB in 22.3 s, 704 MB/s, idle 11% iowait 0%
+/kaggle/input/datasets, 24 readers into memory, first read: 21.5 GB in 31.0 s, 693 MB/s, idle 13% iowait 0%
+/kaggle/input/models, 24 readers into memory, first read: 21.0 GB in 20.8 s, 1014 MB/s, idle 2% iowait 34%
+Hugging Face, 24 connections into memory: 16.1 GB in 25.2 s, 639 MB/s, idle 12% iowait 0%
+Hugging Face, 32 connections into memory: 16.1 GB in 24.4 s, 661 MB/s, idle 8% iowait 0%

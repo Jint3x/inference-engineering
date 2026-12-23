@@ -1,0 +1,38 @@
+{"kind": "memory_read_bandwidth", "threads": 1, "gb_per_s": 12.9}
+{"kind": "memory_read_bandwidth", "threads": 2, "gb_per_s": 17.5}
+{"kind": "memory_read_bandwidth", "threads": 4, "gb_per_s": 18.2}
+{"kind": "build", "name": "stock", "huge_pages": false}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 34.79, "samples": [35.26, 33.76, 35.34]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 12.24, "samples": [12.22, 12.27, 12.23]}
+{"kind": "build", "name": "patched", "huge_pages": false}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 62.76, "samples": [62.47, 62.98, 62.83]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 14.89, "samples": [14.84, 15.1, 14.73]}
+{"kind": "build", "name": "patched", "huge_pages": true}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 63.39, "samples": [63.48, 63.41, 63.27]}
+{"kind": "bench", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 14.96, "samples": [14.83, 15.24, 14.83]}
+{"kind": "generation", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "drafter": null, "options": [], "prompt": "agent", "tokens": 167, "tokens_per_s": 13.33, "drafted": null, "accepted": null}
+{"kind": "generation", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "drafter": null, "options": [], "prompt": "code", "tokens": 256, "tokens_per_s": 13.88, "drafted": null, "accepted": null}
+{"kind": "build", "name": "stock", "huge_pages": false}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 16.81, "samples": [16.8, 16.81, 16.83]}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 7.34, "samples": [7.33, 7.38, 7.32]}
+{"kind": "build", "name": "patched", "huge_pages": false}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 16.85, "samples": [16.85, 16.85, 16.86]}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 7.59, "samples": [7.51, 7.59, 7.65]}
+{"kind": "quantize", "returncode": 0, "log": "quant size 8295.74 MiB (4.6385 BPW)"}
+{"kind": "build", "name": "patched", "huge_pages": false}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-fast-avx2.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 25.69, "samples": [26.13, 20.38, 30.55]}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-fast-avx2.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 7.98, "samples": [8.04, 8.05, 7.85]}
+{"kind": "build", "name": "patched", "huge_pages": true}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-fast-avx2.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 30.94, "samples": [30.81, 30.98, 31.04]}
+{"kind": "bench", "model": "MiniCPM5-15B-A2.5B-fast-avx2.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 8.31, "samples": [8.34, 8.45, 8.14]}
+{"kind": "generation", "model": "MiniCPM5-15B-A2.5B-fast-avx2.gguf", "drafter": null, "options": [], "prompt": "agent", "tokens": 70, "tokens_per_s": 7.28, "drafted": null, "accepted": null}
+{"kind": "generation", "model": "MiniCPM5-15B-A2.5B-fast-avx2.gguf", "drafter": null, "options": [], "prompt": "code", "tokens": 256, "tokens_per_s": 7.77, "drafted": null, "accepted": null}
+{"kind": "build", "name": "stock", "huge_pages": false}
+{"kind": "bench", "model": "Nanbeige4.3-3B-Q4_K_M.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 8.07, "samples": [8.2, 8.23, 7.79]}
+{"kind": "bench", "model": "Nanbeige4.3-3B-Q4_K_M.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 2.81, "samples": [2.53, 2.95, 2.95]}
+{"kind": "build", "name": "patched", "huge_pages": false}
+{"kind": "bench", "model": "Nanbeige4.3-3B-Q4_K_M.gguf", "threads": 4, "prompt": 512, "generated": 0, "tokens_per_s": 8.3, "samples": [8.29, 8.31, 8.31]}
+{"kind": "bench", "model": "Nanbeige4.3-3B-Q4_K_M.gguf", "threads": 4, "prompt": 0, "generated": 128, "tokens_per_s": 2.99, "samples": [2.98, 2.98, 3.0]}
+{"kind": "quality", "model": "MiniCPM5-15B-A2.5B-Q8_0.gguf", "reference": null, "result": ["Final estimate: PPL = 5.6226 +/- 0.21662"]}
+{"kind": "quality", "model": "MiniCPM5-15B-A2.5B-Q4_K_M.gguf", "reference": "MiniCPM5-15B-A2.5B-Q8_0.gguf", "result": ["Same top p", "Mean PPL(Q)/PPL(base)         :   1.024102 \u00b1   0.005351", "Mean    KLD:   0.042998 \u00b1   0.001195", "99.0%   KLD:   0.306745", "Same top p: 90.915 \u00b1 0.424 %"]}
+{"kind": "quality", "model": "MiniCPM5-15B-A2.5B-fast-avx2.gguf", "reference": "MiniCPM5-15B-A2.5B-Q8_0.gguf", "result": ["Same top p", "Mean PPL(Q)/PPL(base)         :   1.040339 \u00b1   0.007133", "Mean    KLD:   0.079955 \u00b1   0.001989", "99.0%   KLD:   0.574818", "Same top p: 87.778 \u00b1 0.484 %"]}

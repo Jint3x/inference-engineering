@@ -1,0 +1,14 @@
+{
+  "id": "jint3x/cpu-p1-baselines",
+  "title": "cpu-p1-baselines",
+  "code_file": "bench.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": true,
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

@@ -1,0 +1,442 @@
+$ nvidia-smi 
+Wed Dec 23 09:50:23 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 580.178.04             Driver Version: 580.178.04     CUDA Version: 13.0     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  Tesla T4                       Off |   00000000:00:04.0 Off |                    0 |
+| N/A   57C    P8             10W /   70W |       0MiB /  15360MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+|   1  Tesla T4                       Off |   00000000:00:05.0 Off |                    0 |
+| N/A   55C    P8             11W /   70W |       0MiB /  15360MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+ 
+
+$ nvidia-smi topo -m; nvidia-smi topo -p2p r 
+[4mGPU0	GPU1	CPU Affinity	NUMA Affinity	GPU NUMA ID[0m
+GPU0	 X 	PHB	0-3	0		N/A
+GPU1	PHB	 X 	0-3	0		N/A
+
+Legend:
+
+  X    = Self
+  SYS  = Connection traversing PCIe as well as the SMP interconnect between NUMA nodes (e.g., QPI/UPI)
+  NODE = Connection traversing PCIe as well as the interconnect between PCIe Host Bridges within a NUMA node
+  PHB  = Connection traversing PCIe as well as a PCIe Host Bridge (typically the CPU)
+  PXB  = Connection traversing multiple PCIe bridges (without traversing the PCIe Host Bridge)
+  PIX  = Connection traversing at most a single PCIe bridge
+  NV#  = Connection traversing a bonded set of # NVLinks
+ 	[4mGPU0	GPU1	[0m
+ GPU0	X	OK	
+ GPU1	OK	X	
+
+Legend:
+
+  X    = Self
+  OK   = Status Ok
+  CNS  = Chipset not supported
+  GNS  = GPU not supported
+  TNS  = Topology not supported
+  NS   = Not supported
+  U    = Unknown 
+
+$ nvidia-smi -q | grep -iE 'gpu link info|power limit|ecc mode|bar1' -A6 | head -90 
+GPU Link Info
+            PCIe Generation
+                Max                                    : 3
+                Current                                : 3
+                Device Current                         : 3
+                Device Max                             : 3
+                Host Max                               : N/A
+--
+    BAR1 Memory Usage
+        Total                                          : 256 MiB
+        Used                                           : 2 MiB
+        Free                                           : 254 MiB
+    Conf Compute Protected Memory Usage
+        Total                                          : 0 MiB
+        Used                                           : 0 MiB
+--
+    ECC Mode
+        Current                                        : Enabled
+        Pending                                        : Enabled
+    ECC Errors
+        Volatile
+            SRAM Correctable                           : 0
+            SRAM Uncorrectable                         : 0
+--
+        Current Power Limit                            : 70.00 W
+        Requested Power Limit                          : 70.00 W
+        Default Power Limit                            : 70.00 W
+        Min Power Limit                                : 60.00 W
+        Max Power Limit                                : 70.00 W
+    GPU Memory Power Readings 
+        Average Power Draw                             : N/A
+        Instantaneous Power Draw                       : N/A
+    Module Power Readings
+        Average Power Draw                             : N/A
+        Instantaneous Power Draw                       : N/A
+        Current Power Limit                            : N/A
+        Requested Power Limit                          : N/A
+        Default Power Limit                            : N/A
+        Min Power Limit                                : N/A
+        Max Power Limit                                : N/A
+    Power Smoothing                                    : N/A
+    Workload Power Profiles
+        Requested Profiles                             : N/A
+        Enforced Profiles                              : N/A
+    Clocks
+        Graphics                                       : 765 MHz
+--
+        GPU Link Info
+            PCIe Generation
+                Max                                    : 3
+                Current                                : 3
+                Device Current                         : 3
+                Device Max                             : 3
+                Host Max                               : N/A
+--
+    BAR1 Memory Usage
+        Total                                          : 256 MiB
+        Used                                           : 2 MiB
+        Free                                           : 254 MiB
+    Conf Compute Protected Memory Usage
+        Total                                          : 0 MiB
+        Used                                           : 0 MiB
+--
+    ECC Mode
+        Current                                        : Enabled
+        Pending                                        : Enabled
+    ECC Errors
+        Volatile
+            SRAM Correctable                           : 0
+            SRAM Uncorrectable                         : 0
+--
+        Current Power Limit                            : 70.00 W
+        Requested Power Limit                          : 70.00 W
+        Default Power Limit                            : 70.00 W
+        Min Power Limit                                : 60.00 W
+        Max Power Limit                                : 70.00 W
+    GPU Memory Power Readings 
+        Average Power Draw                             : N/A
+        Instantaneous Power Draw                       : N/A
+    Module Power Readings
+        Average Power Draw                             : N/A
+        Instantaneous Power Draw                       : N/A
+        Current Power Limit                            : N/A
+        Requested Power Limit                          : N/A
+        Default Power Limit                            : N/A
+        Min Power Limit                                : N/A
+        Max Power Limit                                : N/A
+    Power Smoothing                                    : N/A
+    Workload Power Profiles
+        Requested Profiles                             : N/A 
+
+$ nproc; lscpu | grep 'Model name'; free -g; df -h / /tmp /kaggle/working; ulimit -l 
+4
+Model name:                              Intel(R) Xeon(R) CPU @ 2.00GHz
+               total        used        free      shared  buff/cache   available
+Mem:              31           1          25           0           4          30
+Swap:              0           0           0
+Filesystem      Size  Used Avail Use% Mounted on
+overlay         8.0T  5.6T  2.5T  70% /
+overlay         8.0T  5.6T  2.5T  70% /
+/dev/loop2       20G  120K   20G   1% /kaggle/working
+8192 
+
+$ ldd --version | head -1; python -V; nvcc --version | tail -2; gcc --version | head -1; which uv cmak 
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.9) 2.39
+Python 3.13.16
+Cuda compilation tools, release 13.0, V13.0.88
+Build cuda_13.0.r13.0/compiler.36424714_0
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+/usr/local/bin/uv
+/usr/local/bin/cmake
+/usr/local/bin/ninja 
+
+$ python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.get_arch_list())" 
+2.11.0+cu130 13.0 ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120'] 
+
+[worker 0.2 min] start: 90 ninfer-all/run.py
+$ which zstd || (apt-get update -qq; apt-get install -y -qq zstd) 2>&1 | tail -1 
+
+$ test -d /tmp/eng/ninfer || zstd -dc $(find /kaggle/input -name eng.tar.zst) | tar x -C /tmp; ls /tmp/eng/ninfer 
+backends
+BUILD-INFO.json
+chat-models.txt
+chat.sh
+configs
+download-model.sh
+entrypoint.sh
+help
+licenses
+model-catalog.txt
+ninfer
+ninfer_bench
+ninfer-calibrate
+ninfer-ngram-profile
+ninfer-perplexity
+ninfer-serve
+nvidia-application-profile.json
+packages
+README.md
+run.sh
+setup-chat.sh
+SHA256SUMS.txt
+sources
+[242 s] have Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer: 22.5 GB, 103 MB/s
+[277 s] have Qwen4-35B-A3B-GSQ-RCO-IQ2_S-ninfer-v3.ninfer: 15.0 GB, 59 MB/s
+[382 s] have Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer: 21.8 GB, 61 MB/s
+[385 s] === tensor-none: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --tensor-parallel --max-context 40960 --spec none
+   prefill 512 {'prompt_tokens': 626, 'prefill_tok_s': 163.09, 'ttft_s': 3.84}
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 213.96, 'ttft_s': 20.6}
+   prefill 16384 {'prompt_tokens': 17403, 'prefill_tok_s': 273.59, 'ttft_s': 63.61}
+   prefill 32768 {'prompt_tokens': 35172, 'prefill_tok_s': 407.32, 'ttft_s': 86.35}
+   decode code {'decode_tok_s': 54.57, 'generated': 512, 'draft_acceptance': None}
+   decode prose {'decode_tok_s': 53.09, 'generated': 512, 'draft_acceptance': None}
+   decode chat {'decode_tok_s': 52.1, 'generated': 512, 'draft_acceptance': None}
+   text code '```python\n"""LRU Cache with TTL and thread safety."""\n\nimport time\nimport threading\nfrom collections import OrderedDict\n'
+   text prose '# The Letter\n\nThe bottle arrived on a Tuesday morning, wedged between two kelp-wrapped rocks below the eastern cliff whe'
+   text chat '# Two-Day Lisbon Plan with Kids\n\n## Saturday â BelÃ©m & Waterfront\n\n**Morning (9:30â13:00)**\nTake tram 15 or rideshare (~'
+   memory [12209, 11581] [12209, 11581] startup 92.8
+[683 s] === layers-none: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --max-context 40960 --spec none
+   prefill 512 {'prompt_tokens': 626, 'prefill_tok_s': 881.91, 'ttft_s': 0.71}
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1154.55, 'ttft_s': 3.82}
+   prefill 16384 {'prompt_tokens': 17403, 'prefill_tok_s': 1440.27, 'ttft_s': 12.08}
+   prefill 32768 {'prompt_tokens': 35172, 'prefill_tok_s': 1438.03, 'ttft_s': 24.46}
+   decode code {'decode_tok_s': 55.63, 'generated': 512, 'draft_acceptance': None}
+   decode prose {'decode_tok_s': 44.43, 'generated': 512, 'draft_acceptance': None}
+   decode chat {'decode_tok_s': 47.34, 'generated': 512, 'draft_acceptance': None}
+   text code '```python\n"""LRU Cache with TTL and thread safety."""\n\nimport time\nimport threading\nfrom collections import OrderedDict\n'
+   text prose '# The Letter\n\nThe morning after the storm, the beach wore its wreckage like a costume. Kelp draped the rocks in green ri'
+   text chat '# Two-Day Lisbon Plan with Kids\n\n## Saturday â BelÃ©m & Waterfront\n\n**Morning (9:30â13:00)**\nTake Tram 15 from the city c'
+   memory [11409, 11481] [11409, 11481] startup 11.0
+[769 s] === tensor-mtp3: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --tensor-parallel --max-context 40960 --spec mtp --draft-tokens 3 --draft-min-p 0.5
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1370.86, 'ttft_s': 3.22}
+   decode code {'decode_tok_s': 87.62, 'generated': 512, 'draft_acceptance': 0.844}
+   decode prose {'decode_tok_s': 46.73, 'generated': 512, 'draft_acceptance': 0.357}
+   decode chat {'decode_tok_s': 49.03, 'generated': 512, 'draft_acceptance': 0.533}
+   text code '```python\n"""LRU Cache with TTL and thread safety."""\n\nimport time\nimport threading\nfrom collections import OrderedDict\n'
+   text prose '# The Letter\n\nThe bottle came in on the ebb tide, caught among the kelp and snot-green weed that plastered the rocks bel'
+   text chat '# Two-Day Lisbon Weekend with Kids\n\n## Saturday â BelÃ©m & Waterfront\n\n**Morning (9:30â13:00)**\nStart at **Torre de BelÃ©m'
+   memory [12757, 11699] [12757, 11699] startup 16.0
+[816 s] === layers-mtp3: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --max-context 40960 --spec mtp --draft-tokens 3 --draft-min-p 0.5
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1000.45, 'ttft_s': 4.41}
+   decode code {'decode_tok_s': 101.21, 'generated': 512, 'draft_acceptance': 0.832}
+   decode prose {'decode_tok_s': 48.98, 'generated': 512, 'draft_acceptance': 0.365}
+   decode chat {'decode_tok_s': 51.89, 'generated': 512, 'draft_acceptance': 0.507}
+   text code '```python\n"""LRU Cache with TTL and thread safety."""\n\nimport time\nimport threading\nfrom collections import OrderedDict\n'
+   text prose '# The Letter\n\nThe morning after the storm, the beach wore its wreckage like a costume. Kelp draped the rocks in green ri'
+   text chat '# Two-Day Lisbon Plan with Kids\n\n## Saturday â BelÃ©m & Waterfront\n\n**Morning (9:30â13:00)**\nTake Tram 15 from the city c'
+   memory [11485, 12033] [11487, 12033] startup 12.0
+[860 s] === tensor-dflash6: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --tensor-parallel --max-context 40960 --spec dflash2 --draft-tokens 6 --draft-min-p 0.6
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1380.86, 'ttft_s': 3.19}
+   decode code {'decode_tok_s': 127.23, 'generated': 512, 'draft_acceptance': 0.658}
+   decode prose {'decode_tok_s': 49.76, 'generated': 512, 'draft_acceptance': 0.126}
+   decode chat {'decode_tok_s': 51.17, 'generated': 512, 'draft_acceptance': 0.149}
+   text code '```python\n"""LRU Cache with TTL, thread safety, and unit tests."""\n\nimport time\nimport threading\nfrom collections import'
+   text prose '# The Letter\n\nThe bottle came in on the ebb tide, caught among the kelp and foam-wrack that gathered at the base of the '
+   text chat '# Two-Day Lisbon Plan with Kids\n\n## Saturday â BelÃ©m & Waterfront\n\n**Morning (9:30â13:00)**\nStart at **BelÃ©m Tower** and'
+   memory [12515, 11805] [12515, 11805] startup 15.0
+[903 s] === layers-dflash6: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --max-context 40960 --spec dflash2 --draft-tokens 6 --draft-min-p 0.6
+Traceback (most recent call last):
+  File "/tmp/repo/qwen4-35b-a3b/bench/server_runs.py", line 87, in measure
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+  File "/tmp/repo/qwen4-35b-a3b/bench/server_runs.py", line 58, in wait
+    raise RuntimeError(f"server exited with {self.process.returncode}")
+RuntimeError: server exited with 1
+ninfer-serve: CUDA 13 backend
+2026-12-23 10:05:38.488  INFO  build 2026-12-23.1+5886daa (nvcc 13.4.92, 75 80 86 89 120a)
+[2026-12-23 10:05:38.489] [warning] ninfer-serve: ECC is ENABLED on Tesla T4: GDDR6X stores ECC checksums in VRAM, costing ~6.25% of capacity (23,028 vs 24,564 MiB on a 24 GB card) and ~12% of memory bandwidth (measured 803 vs 902 GB/s on an RTX 3090 Ti). KV capacity and prefill suffer accordingly. ECC is off by default on GeForce; if this is not a deliberate reliability choice, disable it with `nvidia-smi -e 0` and reboot.
+2026-12-23 10:05:38.489  INFO  starting engine
+2026-12-23 10:05:38.530  DEBUG initializing CUDA
+2026-12-23 10:05:38.806  INFO  engine | peer access: every pair of devices reads peer memory
+2026-12-23 10:05:38.806  DEBUG CUDA initialized | 276 ms
+2026-12-23 10:05:38.822  DEBUG inspecting artifact
+2026-12-23 10:05:38.824  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 10:05:38.824  DEBUG artifact inspected | 2.10 ms
+2026-12-23 10:05:38.853  INFO  engine | device profile nvidia-tesla-t4-sm75: 87 routed keys (built in: Tesla T4 at 70 W, 2026-10-16; GGUF, cuBLAS prefill and prompt-split routes at 70 W, 2026-11-19)
+2026-12-23 10:05:38.855  INFO  engine | device profile nvidia-tesla-t4-sm75: 87 routed keys (built in: Tesla T4 at 70 W, 2026-10-16; GGUF, cuBLAS prefill and prompt-split routes at 70 W, 2026-11-19)
+2026-12-23 10:05:39.256  DEBUG planning runtime
+2026-12-23 10:05:40.066  INFO  loading weights | 19.5 GiB
+2026-12-23 10:05:40.182  DEBUG pinning staging buffers | 32.0 MiB
+2026-12-23 10:05:40.201  DEBUG staging buffers pinned | 32.0 MiB | 19.0 ms
+2026-12-23 10:05:42.180  DEBUG pinning staging buffers | 32.0 MiB
+2026-12-23 10:05:42.197  DEBUG staging buffers pinned | 32.0 MiB | 17.2 ms
+2026-12-23 10:05:44.326  INFO  weights ready | 19.5 GiB | 4.3s | 4.57 GiB/s
+2026-12-23 10:05:44.340  DEBUG runtime planned | 5.1s
+2026-12-23 10:05:44.340  DEBUG initializing frontend
+2026-12-23 10:05:44.345  DEBUG frontend ready | 4.73 ms
+2026-12-23 10:05:44.345  DEBUG initializing runtime
+2026-12-23 10:05:44.359  ERROR startup failed | initializing runtime | 13.9 ms
+2026-12-23 10:05:44.401  ERROR qwen4_exp: the masked drafter runs on one device or under tensor parallelism, not over pipeline stages
+
+[910 s] === tensor-parallel: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --tensor-parallel --max-context 8192 --max-concurrency 8 --spec none
+   parallel 1 {'total_tok_s': 67.51, 'per_request_tok_s': 69.21, 'ttft_s': 0.15}
+   parallel 4 {'total_tok_s': 119.19, 'per_request_tok_s': 30.71, 'ttft_s': 0.36}
+   parallel 8 {'total_tok_s': 154.63, 'per_request_tok_s': 20.06, 'ttft_s': 0.65}
+   memory [12855, 12217] [12855, 12217] startup 12.0
+[962 s] === layers-parallel: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --max-context 8192 --max-concurrency 8 --spec none
+   parallel 1 {'total_tok_s': 55.56, 'per_request_tok_s': 56.7, 'ttft_s': 0.16}
+   parallel 4 {'total_tok_s': 112.21, 'per_request_tok_s': 28.97, 'ttft_s': 0.42}
+   parallel 8 {'total_tok_s': 140.19, 'per_request_tok_s': 18.23, 'ttft_s': 0.77}
+   memory [11171, 11545] [11171, 11545] startup 8.0
+[1013 s] === copies-iq3-none: /tmp/eng/ninfer/ninfer-serve /kaggle/input/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec none
+Traceback (most recent call last):
+  File "/tmp/repo/qwen4-35b-a3b/bench/server_runs.py", line 87, in measure
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+  File "/tmp/repo/qwen4-35b-a3b/bench/server_runs.py", line 58, in wait
+    raise RuntimeError(f"server exited with {self.process.returncode}")
+RuntimeError: server exited with 1
+ninfer-serve: CUDA 13 backend
+2026-12-23 10:07:27.966  INFO  build 2026-12-23.1+5886daa (nvcc 13.4.92, 75 80 86 89 120a)
+[2026-12-23 10:07:27.966] [warning] ninfer-serve: ECC is ENABLED on Tesla T4: GDDR6X stores ECC checksums in VRAM, costing ~6.25% of capacity (23,028 vs 24,564 MiB on a 24 GB card) and ~12% of memory bandwidth (measured 803 vs 902 GB/s on an RTX 3090 Ti). KV capacity and prefill suffer accordingly. ECC is off by default on GeForce; if this is not a deliberate reliability choice, disable it with `nvidia-smi -e 0` and reboot.
+2026-12-23 10:07:27.966  INFO  starting engine
+2026-12-23 10:07:27.969  DEBUG initializing CUDA
+2026-12-23 10:07:28.096  DEBUG CUDA initialized | 126 ms
+2026-12-23 10:07:28.129  INFO  engine | device profile nvidia-tesla-t4-sm75: 87 routed keys (built in: Tesla T4 at 70 W, 2026-10-16; GGUF, cuBLAS prefill and prompt-split routes at 70 W, 2026-11-19)
+2026-12-23 10:07:28.130  DEBUG inspecting artifact
+2026-12-23 10:07:28.130  ERROR startup failed | inspecting artifact | 78 us
+2026-12-23 10:07:28.130  ERROR /kaggle/input/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer: open: No such file or directory
+
+[1014 s] === copies-iq3-mtp3: /tmp/eng/ninfer/ninfer-serve /kaggle/input/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec mtp --draft-tokens 3 --draft-min-p 0.5
+Traceback (most recent call last):
+  File "/tmp/repo/qwen4-35b-a3b/bench/server_runs.py", line 87, in measure
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+  File "/tmp/repo/qwen4-35b-a3b/bench/server_runs.py", line 58, in wait
+    raise RuntimeError(f"server exited with {self.process.returncode}")
+RuntimeError: server exited with 1
+ninfer-serve: CUDA 13 backend
+2026-12-23 10:07:28.975  INFO  build 2026-12-23.1+5886daa (nvcc 13.4.92, 75 80 86 89 120a)
+[2026-12-23 10:07:28.976] [warning] ninfer-serve: ECC is ENABLED on Tesla T4: GDDR6X stores ECC checksums in VRAM, costing ~6.25% of capacity (23,028 vs 24,564 MiB on a 24 GB card) and ~12% of memory bandwidth (measured 803 vs 902 GB/s on an RTX 3090 Ti). KV capacity and prefill suffer accordingly. ECC is off by default on GeForce; if this is not a deliberate reliability choice, disable it with `nvidia-smi -e 0` and reboot.
+2026-12-23 10:07:28.976  INFO  starting engine
+2026-12-23 10:07:28.976  DEBUG initializing CUDA
+2026-12-23 10:07:29.104  DEBUG CUDA initialized | 128 ms
+2026-12-23 10:07:29.105  ERROR startup failed | starting engine | 129 ms
+2026-12-23 10:07:29.105  ERROR --draft-min-p requires Qwen3.8-Flash-Next or dense Qwen4 drafts or a DSpine drafter of Gemma 4, Flint, DeepSeek-V4.1 or Inkling 2
+
+[1015 s] === copies-iq3-parallel: /tmp/eng/ninfer/ninfer-serve /kaggle/input/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --max-concurrency 4 --spec none
+Traceback (most recent call last):
+  File "/tmp/repo/qwen4-35b-a3b/bench/server_runs.py", line 87, in measure
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+  File "/tmp/repo/qwen4-35b-a3b/bench/server_runs.py", line 58, in wait
+    raise RuntimeError(f"server exited with {self.process.returncode}")
+RuntimeError: server exited with 1
+ninfer-serve: CUDA 13 backend
+2026-12-23 10:07:30.025  INFO  build 2026-12-23.1+5886daa (nvcc 13.4.92, 75 80 86 89 120a)
+[2026-12-23 10:07:30.025] [warning] ninfer-serve: ECC is ENABLED on Tesla T4: GDDR6X stores ECC checksums in VRAM, costing ~6.25% of capacity (23,028 vs 24,564 MiB on a 24 GB card) and ~12% of memory bandwidth (measured 803 vs 902 GB/s on an RTX 3090 Ti). KV capacity and prefill suffer accordingly. ECC is off by default on GeForce; if this is not a deliberate reliability choice, disable it with `nvidia-smi -e 0` and reboot.
+2026-12-23 10:07:30.026  INFO  starting engine
+2026-12-23 10:07:30.026  DEBUG initializing CUDA
+2026-12-23 10:07:30.187  DEBUG CUDA initialized | 161 ms
+2026-12-23 10:07:30.220  INFO  engine | device profile nvidia-tesla-t4-sm75: 87 routed keys (built in: Tesla T4 at 70 W, 2026-10-16; GGUF, cuBLAS prefill and prompt-split routes at 70 W, 2026-11-19)
+2026-12-23 10:07:30.221  DEBUG inspecting artifact
+2026-12-23 10:07:30.221  ERROR startup failed | inspecting artifact | 64 us
+2026-12-23 10:07:30.221  ERROR /kaggle/input/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer: open: No such file or directory
+
+[1016 s] === copies-iq2-mtp3: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec mtp --draft-tokens 3 --draft-min-p 0.5
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 292.26, 'ttft_s': 15.08}
+   decode code {'decode_tok_s': 97.66, 'generated': 512, 'draft_acceptance': 0.841}
+   decode prose {'decode_tok_s': 47.69, 'generated': 512, 'draft_acceptance': 0.361}
+   decode chat {'decode_tok_s': 56.56, 'generated': 512, 'draft_acceptance': 0.459}
+   text code '```python\n"""LRU cache with per-entry TTL and thread safety."""\n\nimport threading\nimport time\nfrom collections import Or'
+   text prose '# The Keeper of Dunmore Head\n\nThe letter arrived on a Tuesday, though the keeper did not know it was Tuesday. Days had l'
+   text chat '# Relaxed Weekend in Lisbon with Kids\n\n## Day 1 â BelÃ©m & Riverside\n\n**Morning (9:30â12:30)**\n- Metro/tram to **BelÃ©m** '
+   memory [14617, 14617] [14619, 14617] startup 120.1
+[1178 s] === copies-iq2-parallel: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --max-concurrency 4 --spec none
+   parallel 1 {'total_tok_s': 57.4, 'per_request_tok_s': 58.7, 'ttft_s': 0.17}
+   parallel 4 {'total_tok_s': 138.85, 'per_request_tok_s': 40.76, 'ttft_s': 0.33}
+   parallel 8 {'total_tok_s': 207.14, 'per_request_tok_s': 27.6, 'ttft_s': 0.49}
+   memory [14207, 14207] [14207, 14207] startup 10.0
+$ grep -hiE 'exchange|transport|route|split|stage|peer|expert' log-tensor-none.txt | cut -c1-300 | head -60 
+2026-12-23 09:57:03.004  INFO  engine | peer access: every pair of devices reads peer memory
+2026-12-23 09:57:03.069  INFO  engine | device profile nvidia-tesla-t4-sm75: 87 routed keys (built in: Tesla T4 at 70 W, 2026-10-16; GGUF, cuBLAS prefill and prompt-split routes at 70 W, 2026-11-19)
+2026-12-23 09:57:03.071  INFO  engine | device profile nvidia-tesla-t4-sm75: 87 routed keys (built in: Tesla T4 at 70 W, 2026-10-16; GGUF, cuBLAS prefill and prompt-split routes at 70 W, 2026-11-19)
+2026-12-23 09:58:29.773  INFO  engine | tensor-parallel exchange, 2 ranks, measured at startup: peer-write words to 32 KiB (14.6 us), peer-write whole to 88 KiB (29.3 us), peer-write scatter-flags to 272 KiB (67.1 us), peer-write scatter to 16 MiB (2780.5 us); peer-write rows by the copy engines fro
+2026-12-23 09:58:31.708  INFO  engine | Qwen4-35B-A3B: 1 stage(s), prompt chunks of 2048 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table read from its table artifact, row cache capacity 0 MiB, state 575 MiB, snapshots 62 MiB, workspace 1556 MiB, expert cache 0 MiB, C
+2026-12-23 09:58:31.708  INFO  engine | Qwen4-35B-A3B: tensor parallelism, by device Gated DeltaNet key heads 0-7, 8-15, sparse-attention KV heads 0-0, 1-1, routed experts 0-127, 128-255, shared-expert middle 0-255, 256-511, head rows 0-124159, 124160-248319
+[1222 s] finished
+[worker 20.6 min] end: 90 ninfer-all/run.py -> 0
+[worker 20.6 min] start: 40 ninfer-all/run.py layers-none tensor-none "--extra=--ngram-residency ram"
+$ which zstd || (apt-get update -qq; apt-get install -y -qq zstd) 2>&1 | tail -1 
+/usr/bin/zstd
+$ test -d /tmp/eng/ninfer || zstd -dc $(find /kaggle/input -name eng.tar.zst) | tar x -C /tmp; ls /tmp/eng/ninfer 
+backends
+BUILD-INFO.json
+chat-models.txt
+chat.sh
+configs
+download-model.sh
+entrypoint.sh
+help
+licenses
+model-catalog.txt
+ninfer
+ninfer_bench
+ninfer-calibrate
+ninfer-ngram-profile
+ninfer-perplexity
+ninfer-serve
+nvidia-application-profile.json
+packages
+README.md
+run.sh
+setup-chat.sh
+SHA256SUMS.txt
+sources
+[1 s] have Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer: 22.5 GB, 153178 MB/s
+[1 s] have Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer: 21.8 GB, 122593 MB/s
+[1 s] === layers-none: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --max-context 40960 --spec none --ngram-residency ram
+   prefill 512 {'prompt_tokens': 626, 'prefill_tok_s': 902.05, 'ttft_s': 0.69}
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1101.94, 'ttft_s': 4.0}
+   prefill 16384 {'prompt_tokens': 17403, 'prefill_tok_s': 1361.75, 'ttft_s': 12.78}
+   prefill 32768 {'prompt_tokens': 35172, 'prefill_tok_s': 1437.5, 'ttft_s': 24.47}
+   decode code {'decode_tok_s': 56.71, 'generated': 512, 'draft_acceptance': None}
+   decode prose {'decode_tok_s': 56.73, 'generated': 512, 'draft_acceptance': None}
+   decode chat {'decode_tok_s': 56.69, 'generated': 512, 'draft_acceptance': None}
+   text code '```python\n"""LRU Cache with TTL and thread safety."""\n\nimport time\nimport threading\nfrom collections import OrderedDict\n'
+   text prose '# The Letter\n\nThe morning after the storm, the beach wore its wreckage like a costume. Kelp draped the rocks in green ri'
+   text chat '# Two-Day Lisbon Plan with Kids\n\n## Saturday â BelÃ©m & Waterfront\n\n**Morning (9:30â13:00)**\nTake Tram 15 from the city c'
+   memory [11409, 11481] [11409, 11481] startup 241.3
+[314 s] === tensor-none: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --tensor-parallel --max-context 40960 --spec none --ngram-residency ram
+   prefill 512 {'prompt_tokens': 626, 'prefill_tok_s': 1287.55, 'ttft_s': 0.49}
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1351.67, 'ttft_s': 3.26}
+   prefill 16384 {'prompt_tokens': 17403, 'prefill_tok_s': 1324.89, 'ttft_s': 13.14}
+   prefill 32768 {'prompt_tokens': 35172, 'prefill_tok_s': 1342.89, 'ttft_s': 26.19}
+   decode code {'decode_tok_s': 69.5, 'generated': 512, 'draft_acceptance': None}
+   decode prose {'decode_tok_s': 69.66, 'generated': 512, 'draft_acceptance': None}
+   decode chat {'decode_tok_s': 69.56, 'generated': 512, 'draft_acceptance': None}
+   text code '```python\n"""LRU Cache with TTL and thread safety."""\n\nimport time\nimport threading\nfrom collections import OrderedDict\n'
+   text prose '# The Letter\n\nThe bottle arrived on a Tuesday morning, wedged between two kelp-wrapped rocks below the eastern cliff whe'
+   text chat '# Two-Day Lisbon Plan with Kids\n\n## Saturday â BelÃ©m & Waterfront\n\n**Morning (9:30â13:00)**\nTake tram 15 or rideshare (~'
+   memory [12209, 11581] [12209, 11581] startup 223.2
+$ grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-layers-none.txt | cut -c1-300 | head -12 
+2026-12-23 10:10:59.016  INFO  engine | peer access: every pair of devices reads peer memory
+2026-12-23 10:10:59.033  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 10:10:59.061  INFO  engine | device profile nvidia-tesla-t4-sm75: 87 routed keys (built in: Tesla T4 at 70 W, 2026-10-16; GGUF, cuBLAS prefill and prompt-split routes at 70 W, 2026-11-19)
+2026-12-23 10:10:59.062  INFO  engine | device profile nvidia-tesla-t4-sm75: 87 routed keys (built in: Tesla T4 at 70 W, 2026-10-16; GGUF, cuBLAS prefill and prompt-split routes at 70 W, 2026-11-19)
+2026-12-23 10:14:57.992  INFO  engine | Qwen4-35B-A3B: 2 stage(s), prompt chunks of 4096 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table in RAM (20752 MiB), state 524 MiB, snapshots 62 MiB, workspace 2576 MiB, expert cache 0 MiB, CUDA Graphs 6 MiB
+$ grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-tensor-none.txt | cut -c1-300 | head -12 
+2026-12-23 10:16:13.715  INFO  engine | peer access: every pair of devices reads peer memory
+2026-12-23 10:16:13.737  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 10:16:13.785  INFO  engine | device profile nvidia-tesla-t4-sm75: 87 routed keys (built in: Tesla T4 at 70 W, 2026-10-16; GGUF, cuBLAS prefill and prompt-split routes at 70 W, 2026-11-19)
+2026-12-23 10:16:13.786  INFO  engine | device profile nvidia-tesla-t4-sm75: 87 routed keys (built in: Tesla T4 at 70 W, 2026-10-16; GGUF, cuBLAS prefill and prompt-split routes at 70 W, 2026-11-19)
+2026-12-23 10:19:52.389  INFO  engine | tensor-parallel exchange, 2 ranks, measured at startup: peer-write words to 29 KiB (15.7 us), peer-write whole to 92 KiB (31.0 us), peer-write scatter-flags to 288 KiB (69.8 us), peer-write scatter to 16 MiB (2765.6 us); peer-write rows by the copy engines fro
+2026-12-23 10:19:54.481  INFO  engine | Qwen4-35B-A3B: 1 stage(s), prompt chunks of 2048 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table in RAM (20752 MiB), state 575 MiB, snapshots 62 MiB, workspace 1556 MiB, expert cache 0 MiB, CUDA Graphs 12 MiB
+[606 s] finished
+[worker 30.7 min] end: 40 ninfer-all/run.py layers-none tensor-none "--extra=--ngram-residency ram" -> 0
