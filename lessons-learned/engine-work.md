@@ -1,8 +1,8 @@
 # Changing an engine or writing one
 
 From three pieces of work on MiniCPM5-15B-A2.5B in our containers on 2026-12-23: the llama.cpp patch,
-[our own engine][engine], and known techniques from a library tried on that engine. The last one is not on GitHub yet, its
-notes are in project storage under `small-cpu-model/library-techniques/`.
+[our own engine][engine], and known techniques from a library tried on that engine. Not everything is on GitHub yet. The
+notes are in project storage under `small-cpu-model/`, in `library-techniques/`, `own-speedups/` and `custom-engine/`.
 
 ## Include an identical variant in every comparison
 
@@ -62,11 +62,31 @@ Several harmless things change the last digits, and MiniCPM5 then picks other ex
 - **Bigger prompt batches help only some engines.** 1,024 tokens instead of 512 gave our engine about 12%, and llama.cpp nothing.
 - **Old keys in 8 bits with one scale per token lose quality**, because a few columns are much larger than the rest. Values in 8
   bits are fine but brought no speed. **Measured once.**
+- **Tell the CPU early what it will read next.** Each core of our engine now keeps a list of the addresses it will read, across experts,
+  layers and waits, and one cursor fetches along it, also while the core computes. That made whole answers 11 to 12% faster with
+  guesses and 15 to 20% one token at a time, with identical results. Fetching far ahead had failed before because every block border
+  interrupted it.
 - The rest is **confirmed**, measured in turns.
+
+## Reading fewer weights costs quality
+
+Tried on MiniCPM5 in our engine, with the KL to the original as the loss:
+
+| Idea | Result |
+|---|---|
+| leave out the weakest experts of a token | dropping about 2.4 of 16 already costs KL 0.0075 |
+| the same only where the model is sure of the word | no better: later words read back what was left out |
+| skip quiet hidden units | saves at most 7% of all reading at a loss of 0.0017 to 0.011 |
+| replace an expert by its average or a small linear map | explains only 2 to 6% of its output |
+| keys and values in 8 bits | 2 to 4% faster at 14,000 tokens, for a loss of about 0.001. Not taken |
+
+- ik_llama.cpp's rule of leaving out up to 5% of the expert weight cost less there (0.0016), see [other engines][other].
+- **Measured** on one or two texts each.
 
 ## Check early whether an idea already exists
 
-Five ideas for a new algorithm were looked up before much was built, and the main parts of all five had been published.
+Six ideas for a new algorithm were looked up before much was built, and the main parts of all six had been published, one of them
+in the same month.
 One was carrying rounding errors through attention weights, which is known under
 another name, systematic sampling.
 
@@ -81,6 +101,12 @@ another name, systematic sampling.
   18 ms of about 60.
 - **Most of a small drafter's cost was the full word list.** Cutting it to 40,960 of 130,560 words was the biggest part of going
   from 47 to 15 ms per draft.
+- **A better estimate of how sure the drafter is pays off.** Combining its own confidence with how far its best word leads the other
+  candidates gave 7.5% more speed in four rounds on requests that were not used for tuning.
+- **What is left to gain is small.** Knowing in advance which guesses are right would add about as much as a drafter that costs
+  nothing. More signals, using left-over guesses, and trees of guesses brought nothing in replays.
+- **Long copies are rare in agent work.** In the 25 office runs only 21% of the 82,498 written words stood in copies of earlier text,
+  and 4% in long ones.
 - **A rule that switches drafting off must be patient.** One bad guess or one slow moment had switched it off for too long.
 - **Confirmed.** More: [llama.cpp patch][lspeed].
 
@@ -100,3 +126,4 @@ another name, systematic sampling.
 
 [lspeed]: https://github.com/Jint3x/inference-engineering/blob/dd503e0/small-cpu-model/llama-cpp-speed/README.md
 [engine]: https://github.com/Jint3x/inference-engineering/blob/9037595/small-cpu-model/custom-engine/README.md
+[other]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/other-engines/README.md
