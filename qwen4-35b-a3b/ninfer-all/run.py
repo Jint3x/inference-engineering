@@ -1,6 +1,7 @@
 """Compare NInfer-all setups on two T4 cards: layer split, tensor parallelism, drafting, one copy a card.
 
-    python run.py [setup ...] [--repeats N] ["--extra=ENGINE OPTIONS"]      no setup names = all of them
+    python run.py [setup ...] [--repeats N] [--warm-table] ["--extra=ENGINE OPTIONS"]
+No setup names = all of them.
 """
 
 import argparse
@@ -26,6 +27,8 @@ SHORT = ["--max-context", "8192"]
 NONE = ["--spec", "none"]
 MTP = ["--spec", "mtp", "--draft-tokens", "3", "--draft-min-p", "0.5"]
 DFLASH = ["--spec", "dflash2", "--draft-tokens", "6", "--draft-min-p", "0.6"]
+ADAPTIVE = ["--spec", "mtp", "--draft-tokens", "6", "--draft-min-p", "0.5", "--adaptive-mtp"]
+CAREFUL = ["--spec", "dflash2", "--draft-tokens", "6", "--draft-min-p", "0.85"]
 LONG = ["--max-context", "40960"]
 MANY = ["--max-context", "8192", "--max-concurrency", "8"]
 
@@ -33,6 +36,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("setups", nargs="*")
 parser.add_argument("--repeats", type=int, default=1)
 parser.add_argument("--extra", default="", help="engine options added to every setup")
+parser.add_argument("--warm-table", action="store_true",
+                    help="read the n-gram table into the file cache once the model is on the GPUs")
 options = parser.parse_args()
 long_text = fetch_long_text()
 
@@ -58,15 +63,26 @@ SETUPS = {
     "tensor-mtp3": ("q4", TENSOR + LONG + MTP, drafting),
     "layers-mtp3": ("q4", SPLIT + LONG + MTP, drafting),
     "tensor-dflash6": ("q4", TENSOR + LONG + DFLASH, drafting),
-    "layers-dflash6": ("q4", SPLIT + LONG + DFLASH, drafting),
     "tensor-parallel": ("q4", TENSOR + MANY + NONE, many),
     "layers-parallel": ("q4", SPLIT + MANY + NONE, many),
+    "tensor-bf16": ("q4", TENSOR + LONG + NONE + ["--tensor-parallel-prompt-partials", "bf16"], full),
+    "tensor-host": ("q4", TENSOR + LONG + NONE + ["--tensor-parallel-transport", "host"], full),
+    "tensor-mtp-adaptive": ("q4", TENSOR + LONG + ADAPTIVE, drafting),
+    "tensor-dflash-careful": ("q4", TENSOR + LONG + CAREFUL, drafting),
     "copies-iq3-none": ("iq3", COPIES + SHORT + NONE, drafting),
     "copies-iq3-mtp3": ("iq3", COPIES + SHORT + MTP, drafting),
     "copies-iq3-parallel": ("iq3", COPIES + SHORT + ["--max-concurrency", "4"] + NONE, many),
     "copies-iq2-mtp3": ("iq2", COPIES + SHORT + MTP, drafting),
     "copies-iq2-parallel": ("iq2", COPIES + SHORT + ["--max-concurrency", "4"] + NONE, many),
 }
+
+
+def warmed(work):
+    """Loading the model pushes the table out of the file cache, so read it again before measuring."""
+    def run(base):
+        shell(f"time cat {path('table')} > /dev/null; free -g")
+        return work(base)
+    return run
 
 
 def path(key):
@@ -90,7 +106,7 @@ for name in names:
     command = [f"{ENGINE}/ninfer/ninfer-serve", path(model), "--ngram-table", path("table"),
                "--kv-dtype", "int8", "--no-prefix-reuse", "--port", "8080", "--model-id", "m",
                "--log-level", "debug", *arguments, *shlex.split(options.extra)]
-    measure(name, command, work, env={"LD_LIBRARY_PATH": LIBRARIES})
+    measure(name, command, warmed(work) if options.warm_table else work, env={"LD_LIBRARY_PATH": LIBRARIES})
 for name in names:
     shell(f"grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-{name}.txt | cut -c1-300 | head -12")
 say("finished")
