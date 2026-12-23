@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jint3x <65330793+Jint3x@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:42:36 +0000
+Subject: [PATCH] Conversations that had to make room are kept in memory and
+ come back without being read again
+
+---
+ engine.h   | 11 +++++++++++
+ generate.h | 19 ++++++++++++++++++-
+ serve.cpp  |  3 ++-
+ 3 files changed, 31 insertions(+), 2 deletions(-)
+
+diff --git a/engine.h b/engine.h
+index a22275f..9cc6b03 100644
+--- a/engine.h
++++ b/engine.h
+@@ -2,6 +2,7 @@
+ #pragma once
+ #include "attend.h"
+ #include <algorithm>
++#include <array>
+ #include <atomic>
+ #include <functional>
+ #include <memory>
+@@ -155,6 +156,16 @@ struct Engine {
+             }
+         }
+     }
++    // Keys and values of the first n positions, all layers and the drafter's: copied out to `to`, or back in. Returns the bytes.
++    size_t move_kv(int n, uint8_t * to, bool in) {
++        const int whole = std::min(max_ctx, (n + 31) / 32 * 32); size_t at = 0; std::vector<std::array<uint8_t *, 3>> parts;   // where in the store, where outside, bytes
++        auto add = [&](void * p, size_t bytes) { parts.push_back({(uint8_t *) p, to + at, (uint8_t *) bytes}); at += bytes; };
++        for (int k = 0; k < (LAYERS + EXTRA) * KVH; k++) { const size_t first = (size_t) k * max_ctx;
++            if (store.K) { add(store.K + first * HD, (size_t) whole * HD * 2); add(store.V + first * HD, (size_t) whole * HD * 2); }
++            else { add(keys + first * HD, (size_t) whole * HD); add(key_scale + first * 4, (size_t) whole * 16); add(vals + first * HD, (size_t) whole * HD); add(val_scale + first * 4, (size_t) whole * 16); } }
++        if (to) { std::atomic<size_t> i{0}; pool.run([&](int) { for (size_t k; (k = i.fetch_add(1)) < parts.size();) { auto & p = parts[k]; if (in) memcpy(p[0], p[1], (size_t) p[2]); else memcpy(p[1], p[0], (size_t) p[2]); } }); }
++        return at;
++    }
+     // Attention of the 16 query heads of key head h over positions from..to-1 (from is a multiple of 16), without normalizing
+     void look_back(int l, int h, const float * query, int from, int to, Partial & P) {
+         constexpr int Q = HEADS / KVH; const int n = to - from; float * const mx = P.max + h * Q, * const sm = P.sum + h * Q;
+diff --git a/generate.h b/generate.h
+index 2bc0a7a..202647f 100644
+--- a/generate.h
++++ b/generate.h
+@@ -20,6 +20,23 @@ struct Sampler {   // temperature and top-p. Temperature 0 takes the best word.
+ struct Generator {
+     Engine & e; Draft * d; std::unique_ptr<Reader> fast; Lookup look; Pace pace; std::vector<int32_t> have; float * z, * tapped; int next = -1;   // have: tokens whose keys and values are stored
+     struct Stats { int prompt = 0, reused = 0, answer = 0, passes = 0, guesses = 0, copied = 0; double read_s = 0, answer_s = 0; } stats;
++    // Conversations that had to make room for another one, the last one used at the end. An agent that comes back goes on where it was.
++    struct Parked { std::vector<int32_t> have; uint8_t * kv; size_t bytes; }; std::vector<Parked> parked; size_t room = 0, parked_bytes = 0;   // room: most bytes for them (0: none are kept)
++    static constexpr int WORTH = 64;   // words that must be saved for a swap
++    static size_t common(const std::vector<int32_t> & a, const std::vector<int32_t> & b) { size_t n = 0; while (n < a.size() && n + 1 < b.size() && a[n] == b[n]) n++; return n; }
++    Parked take_out(size_t i) { const Parked k = parked[i]; parked_bytes -= k.bytes; parked.erase(parked.begin() + i); return k; }
++    void drop(const Parked & k) { munmap(k.kv, k.bytes); }
++    void swap_for(const std::vector<int32_t> & p) {   // brings back the conversation that shares the longest beginning with p, and parks the present one if p does not go on with it
++        const size_t same = common(have, p); size_t most = same + WORTH; int from = -1; for (size_t i = 0; i < parked.size(); i++) if (const size_t n = common(parked[i].have, p); n >= most) { most = n + 1; from = i; }
++        Parked back; if (from >= 0) back = take_out(from);
++        if (have.size() >= same + WORTH) {
++            const size_t bytes = e.move_kv(have.size(), nullptr, false); for (size_t i = parked.size(); i-- > 0;) if (common(parked[i].have, have) + WORTH >= parked[i].have.size()) drop(take_out(i));   // an earlier state of the same one
++            while (!parked.empty() && parked_bytes + bytes > room) drop(take_out(0));
++            void * kv = parked_bytes + bytes <= room ? mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) : MAP_FAILED;
++            if (kv != MAP_FAILED) { e.move_kv(have.size(), (uint8_t *) kv, false); parked.push_back({have, (uint8_t *) kv, bytes}); parked_bytes += bytes; }
++        }
++        if (from >= 0) { have = back.have; e.move_kv(have.size(), back.kv, true); drop(back); }
++    }
+     static constexpr int FAST_FROM = 48;   // shorter pieces are read by the normal path
+     bool copy = true; int most = Draft::BLOCK; double other_s = 0; std::function<void(int pos)> between;   // between: called before each pass, for measurements. Its time does not count
+ 
+@@ -30,7 +47,7 @@ struct Generator {
+ 
+     // Reads the prompt, except for the beginning that is already stored. Leaves the scores of the next word in z.
+     bool read(const std::vector<int32_t> & p) {
+-        if (p.empty() || (int) p.size() + Pace::MOST + 1 >= e.max_ctx) return false; const double t0 = now(); size_t same = 0; while (same < have.size() && same + 1 < p.size() && have[same] == p[same]) same++;
++        if (p.empty() || (int) p.size() + Pace::MOST + 1 >= e.max_ctx) return false; const double t0 = now(); if (room) swap_for(p); size_t same = 0; while (same < have.size() && same + 1 < p.size() && have[same] == p[same]) same++;
+         stats = Stats(); stats.prompt = p.size(); stats.reused = same; have.resize(same); const float * last = nullptr;
+         for (int i = same, n = p.size(); i < n;) {
+             const int left = n - i; if (fast && left >= FAST_FROM) { const int m = std::min(left, Reader::MOST); fast->forward(&p[i], m, i, d ? tapped : nullptr, true); if (d) for (int k = 0; k < m; k += MAX_BATCH) d->feed(std::min(MAX_BATCH, m - k), i + k, k, tapped); last = fast->xn; i += m; }
+diff --git a/serve.cpp b/serve.cpp
+index 8fb18c5..bdecd79 100644
+--- a/serve.cpp
++++ b/serve.cpp
+@@ -2,6 +2,7 @@
+ // serve MODEL.mcq[,..] WEIGHTS_DIR DRAFT.mcq|- DRAFT.safetensors|- [CONTEXT]
+ // Request: the byte R, then as int32 the count of prompt tokens, most new tokens, count of stop tokens, temperature * 1000, top-p * 1000, seed; then the prompt, then the stop tokens.
+ // Answer (int32): each new token; then -1 and prompt tokens, reused tokens, new tokens, passes, guesses, copied, reading in ms, writing in ms.
++// env: PARK_MB, memory for the stored text of other conversations (0: only the last one is remembered)
+ // The byte S while it writes stops the answer. An S that comes too late is ignored.
+ #include "generate.h"
+ #include <poll.h>
+@@ -10,7 +11,7 @@ static bool get(void * p, size_t n) { auto * b = (char *) p; while (n) { const s
+ static bool put(const void * p, size_t n) { auto * b = (const char *) p; while (n) { const ssize_t k = write(1, b, n); if (k <= 0) return false; b += k; n -= k; } return true; }
+ int main(int c, char ** v) {
+     if (c < 5) { fprintf(stderr, "serve MODEL WEIGHTS_DIR DRAFT DRAFT_ORIGINAL [CONTEXT]\n"); return 1; }
+-    Engine e(v[1], v[2], 4, c > 5 ? atoi(v[5]) : 16384); std::unique_ptr<Draft> d; if (strcmp(v[3], "-")) d.reset(new Draft(e, v[3], v[4])); Generator g(e, d.get()); const int32_t ready = -2; put(&ready, 4);
++    Engine e(v[1], v[2], 4, c > 5 ? atoi(v[5]) : 16384); std::unique_ptr<Draft> d; if (strcmp(v[3], "-")) d.reset(new Draft(e, v[3], v[4])); Generator g(e, d.get()); g.room = (size_t) (getenv("PARK_MB") ? atoi(getenv("PARK_MB")) : 1024) << 20; const int32_t ready = -2; put(&ready, 4);
+     for (char b; get(&b, 1);) {
+         if (b != 'R') continue; int32_t h[6]; if (!get(h, sizeof h)) break; std::vector<int32_t> p(h[0]), stop(h[2]); if (!get(p.data(), p.size() * 4) || !get(stop.data(), stop.size() * 4)) break; Sampler s; s.temperature = h[3] / 1000.f; s.top_p = h[4] / 1000.f; if (h[5]) s.seed = h[5] * 0x9E3779B97F4A7C15ull;
+         int32_t end[9] = {-1}; if (g.read(p)) { g.write(h[1], s, [&](int32_t t) { put(&t, 4); for (int32_t x : stop) if (x == t) return false; pollfd f{0, POLLIN, 0}; if (poll(&f, 1, 0) > 0) { char x; get(&x, 1); return false; } return true; }); }
+-- 
+2.43.0
+

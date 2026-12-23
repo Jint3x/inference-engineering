@@ -1,0 +1,155 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Jint3x <65330793+Jint3x@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:42:37 +0000
+Subject: [PATCH] Exact sums: a word gets the same bits in every run and every
+ pass size
+
+---
+ build.sh      |  2 +-
+ compare.py    |  4 ++--
+ engine.h      | 29 +++++++++++------------------
+ kernels.h     | 13 ++++++++-----
+ same_bits.cpp | 11 +++++++++++
+ 5 files changed, 33 insertions(+), 26 deletions(-)
+ create mode 100644 same_bits.cpp
+
+diff --git a/build.sh b/build.sh
+index 7b764ba..fc5286f 100644
+--- a/build.sh
++++ b/build.sh
+@@ -1,6 +1,6 @@
+ #!/bin/sh
+ # Builds the engine. The quantizer needs MKL (pip install mkl mkl-include), its folder goes in $MKL.
+-F="-O3 -g -march=icelake-server -mtune=sapphirerapids -ffast-math -fno-finite-math-only -std=c++20 -pthread"
++F="-O3 -g -march=icelake-server -mtune=sapphirerapids -ffast-math -fno-finite-math-only -fno-associative-math -ffp-contract=off -std=c++20 -pthread"
+ Q="-O3 -march=native -ffast-math -fopenmp -std=c++20"
+ for x in ${*:-bench serve}; do
+   case $x in
+diff --git a/compare.py b/compare.py
+index e788696..0649568 100644
+--- a/compare.py
++++ b/compare.py
+@@ -58,8 +58,8 @@ def main():
+         for k, name in enumerate(("with guesses", "one by one")):
+             ratio = statistics.median(r[k] / f[k] for r, f in zip(runs, first))
+             parts.append(f"{statistics.median(r[k] for r in runs):6.1f} {name} ({ratio:.3f}x)")
+-        same = sum(r[2] == first[0][2] for r in runs)
+-        print(f"{label:12} {'   '.join(parts)}   same answer as the first run: {same} of {len(runs)}")
++        same, own = (sum(r[2] == other[2] for r in runs) for other in (first[0], runs[0]))
++        print(f"{label:12} {'   '.join(parts)}   same answer as {programs[0][0]}'s first run: {same} of {len(runs)}, as its own first: {own}")
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/engine.h b/engine.h
+index 59040c3..738fa80 100644
+--- a/engine.h
++++ b/engine.h
+@@ -50,7 +50,7 @@ struct Rough { int dims = 0; float base = 1; size_t block = 0; const uint8_t * d
+ struct Mlp { Mat gate_up, down; const uint8_t * slices = nullptr; size_t slice = 0; int n = 0; };                // slice = 32 hidden units: 2 gate, 2 up strips, 1 down group
+ struct Layer { Mat kv, q_gate, out; Mlp shared; std::vector<Mlp> experts; const float * norm1, * norm2; const uint16_t * router; const float * bias; };
+ 
+-constexpr int MAX_BATCH = 128, SOME = 4;   // SOME: tokens a thread looks back for at once when it reads many
++constexpr int MAX_BATCH = 128;
+ // Which stored width each part uses: "attn,kv,out,exp,down,shared,dense,head"
+ struct Widths { int b[8] = {4, 4, 4, 4, 4, 4, 4, 4}; Widths() {} explicit Widths(const char * s) { for (int i = 0; i < 8 && s; i++) { b[i] = atoi(s); s = strchr(s, ','); if (s) s++; } } };
+ 
+@@ -214,9 +214,9 @@ struct Engine {
+             for (int h = 0; h < KVH; h++) store.look(l, h, k - m, query[h], 2 * HD, n, from, to, P);
+         }
+     }
+-    void reduce(int t, int M) {   // add every thread's result to the running state
+-        if (M == 1) { for (int i = D * t / T; i < D * (t + 1) / T; i += 16) { __m512 a = _mm512_load_ps(x + i); for (int k = 0; k < T; k++) a = _mm512_add_ps(a, _mm512_load_ps(acc[k] + i)); _mm512_store_ps(x + i, a); } return; }
+-        for (int m = M * t / T; m < M * (t + 1) / T; m++) for (int i = 0; i < D; i += 16) { const size_t o = (size_t) m * D + i; __m512 a = _mm512_load_ps(x + o); for (int k = 0; k < T; k++) a = _mm512_add_ps(a, _mm512_load_ps(acc[k] + o)); _mm512_store_ps(x + o, a); }
++    void reduce(int t, int M) {   // add every thread's result (whole numbers of 1 / FINE) to the running state
++        const int m0 = M == 1 ? 0 : M * t / T, m1 = M == 1 ? 1 : M * (t + 1) / T, i0 = M == 1 ? D * t / T : 0, i1 = M == 1 ? D * (t + 1) / T : D;
++        for (int m = m0; m < m1; m++) for (int i = i0; i < i1; i += 16) { const size_t o = (size_t) m * D + i; __m512i s = _mm512_setzero_si512(); for (int k = 0; k < T; k++) s = _mm512_add_epi32(s, _mm512_load_si512(acc[k] + o)); _mm512_store_ps(x + o, _mm512_fmadd_ps(_mm512_cvtepi32_ps(s), _mm512_set1_ps(1 / FINE), _mm512_load_ps(x + o))); }
+     }
+     void attention(int t, int l, int M, int pos) {
+         const Layer & L = layers[l]; const XQ<D> * px[MAX_BATCH]; float * py[MAX_BATCH]; inputs(t, M, L.norm1, px, nullptr);
+@@ -236,22 +236,15 @@ struct Engine {
+         pool.barrier();
+         for (int m = M * t / T; m < M * (t + 1) / T; m++) store_kv(l, pos + m, kvb + (size_t) m * 2 * KD);
+         pool.barrier();
+-        const bool split = store.K || M <= 8;   // few tokens: every thread takes a range of earlier positions. Many: every thread takes some tokens.
+-        if (split) {
+-            if (store.K) look_together(t, l, M, [&](int m) { return pos + m + 1; });
+-            else { const int n = pos + M, blocks = (n + 15) / 16, a = blocks * t / T * 16, b = std::min(n, blocks * (t + 1) / T * 16); for (int h = 0; h < KVH; h++) look_back(l, h, qg, M, a, b, pos + 1, part[t]); }
+-            pool.barrier();
+-        }
+-        if (split) for (int m = 0; m < M; m++) for (int h = h0; h < h1; h++) merge(m, h, qg + (size_t) m * 2 * QD + h * 2 * HD + HD);
+-        else {
+-            const int some = std::clamp(M / (2 * T), 1, SOME);
+-            for (int m0 = t * some; m0 < M; m0 += T * some) { const int c = std::min(some, M - m0);
+-                for (int h = 0; h < KVH; h++) look_back(l, h, qg + (size_t) m0 * 2 * QD, c, 0, pos + m0 + c, pos + m0 + 1, part[t]);
+-                for (int m = m0; m < m0 + c; m++) for (int h = 0; h < HEADS; h++) { const Partial & P = part[t][m - m0]; float * o = z + (size_t) m * QD + h * HD; memcpy(o, P.out[h], HD * 4); finish(o, 1 / P.sum[h], qg + (size_t) m * 2 * QD + h * 2 * HD + HD); } }
+-            share_o.give(t, T, QD / G); pool.barrier();
++        // Every thread takes a range of earlier positions. The ranges only depend on the word's own position, so a word gets the same result in every pass.
++        if (store.K) look_together(t, l, M, [&](int m) { return pos + m + 1; });
++        else for (int m = 0, k; m < M; m = k) {
++            for (k = m + 1; k < M && k - m < 8 && Store::bound(pos + k + 1, T, T) == Store::bound(pos + m + 1, T, T);) k++;
++            const int a = Store::bound(pos + k, t, T), b = std::min(pos + k, Store::bound(pos + k, t + 1, T)); for (int h = 0; h < KVH; h++) look_back(l, h, qg + (size_t) m * 2 * QD, k - m, a, b, pos + m + 1, part[t] + m);
+         }
++        pool.barrier(); for (int m = 0; m < M; m++) for (int h = h0; h < h1; h++) merge(m, h, qg + (size_t) m * 2 * QD + h * 2 * HD + HD);
+         float * a = acc[t]; memset(a, 0, (size_t) M * D * 4); for (int m = 0; m < M; m++) py[m] = a + (size_t) m * D;
+-        if (split) { share_o.give(t, T, QD / G); pool.barrier(); }   // heads are merged by now
++        share_o.give(t, T, QD / G); pool.barrier();   // heads are merged by now
+         for (int g0, g1; take(share_o, t, 2, g0, g1);) project(L.out, g0, g1, M, py);
+         pool.barrier(); reduce(t, M); pool.barrier();
+     }
+diff --git a/kernels.h b/kernels.h
+index bbf5580..435ab12 100644
+--- a/kernels.h
++++ b/kernels.h
+@@ -58,6 +58,9 @@ inline __attribute__((always_inline)) __m512i dot8(const __m512i * w, const int8
+ 
+ // One group (32 columns x 16 rows) times M inputs, everything in registers: acc[m] += scale * scale of the input * (w . q - 128 * sum q)
+ template <int M> struct Inputs { const int32_t * q[M]; const float * scale[M]; const int32_t * off[M]; };
++// Results are added up as whole numbers of 1 / FINE, so the order in which the threads finish their pieces changes nothing.
++constexpr float FINE = 1 << 19;
++inline void add_to(float * y, __m512 a) { _mm512_store_si512(y, _mm512_add_epi32(_mm512_load_si512(y), _mm512_cvtps_epi32(_mm512_mul_ps(a, _mm512_set1_ps(FINE))))); }
+ template <int M> inline __attribute__((always_inline)) void group_mul(const __m512i * w, const Inputs<M> & x, int g, const __m512 v, __m512 * acc) {
+     #pragma GCC unroll 8
+     for (int m = 0; m < M; m++) {
+@@ -135,17 +138,17 @@ template <int B, int M, int S> inline void column_ways(const uint8_t * blk, cons
+     const int part = strips / S;
+     for (int i = 0; i < part; i++, p += 64 * B)
+         #pragma GCC unroll 4
+-        for (int k = 0; k < S; k++) { const int s = i + k * part; const uint8_t * q = p + (size_t) k * part * 64 * B; fetch_ahead<B>(q, PF_COLS); __m512i w[8]; unpack8<B>(q, lut, sq, w); __m512 a[M]; for (int m = 0; m < M; m++) a[m] = _mm512_load_ps(y[m] + 16 * s);
+-            group_mul<M>(w, in, 0, scale_values(_mm_load_si128((const __m128i *) (sc + 16 * s))), a); for (int m = 0; m < M; m++) _mm512_store_ps(y[m] + 16 * s, a[m]); }
++        for (int k = 0; k < S; k++) { const int s = i + k * part; const uint8_t * q = p + (size_t) k * part * 64 * B; fetch_ahead<B>(q, PF_COLS); __m512i w[8]; unpack8<B>(q, lut, sq, w); __m512 a[M]; for (int m = 0; m < M; m++) a[m] = _mm512_setzero_ps();
++            group_mul<M>(w, in, 0, scale_values(_mm_load_si128((const __m128i *) (sc + 16 * s))), a); for (int m = 0; m < M; m++) add_to(y[m] + 16 * s, a[m]); }
+ }
+ template <int B, int M> inline void column_fixed(const uint8_t * blk, const __m512i lut, float base, int strips, const GroupX * x, float * const * y) {
+     static const Spread<B> sp; const Spread<B> sq = sp; const uint8_t * sc = blk, * p = blk + (strips * 16 + 63) / 64 * 64; Inputs<M> in; float f[M]; for (int m = 0; m < M; m++) in.q[m] = (const int32_t *) x[m].q, f[m] = x[m].scale * base, in.scale[m] = &f[m], in.off[m] = &x[m].off;
+     for (int s = 0; s < strips; s++, p += 64 * B) {
+-        fetch_ahead<B>(p, PF_COLS); __m512i w[8]; unpack8<B>(p, lut, sq, w); __m512 a[M]; for (int m = 0; m < M; m++) a[m] = _mm512_load_ps(y[m] + 16 * s);
+-        group_mul<M>(w, in, 0, scale_values(_mm_load_si128((const __m128i *) (sc + 16 * s))), a); for (int m = 0; m < M; m++) _mm512_store_ps(y[m] + 16 * s, a[m]);
++        fetch_ahead<B>(p, PF_COLS); __m512i w[8]; unpack8<B>(p, lut, sq, w); __m512 a[M]; for (int m = 0; m < M; m++) a[m] = _mm512_setzero_ps();
++        group_mul<M>(w, in, 0, scale_values(_mm_load_si128((const __m128i *) (sc + 16 * s))), a); for (int m = 0; m < M; m++) add_to(y[m] + 16 * s, a[m]);
+     }
+ }
+-// y[m][0..16*strips-1] += one column group times 32 inputs of M tokens
++// y[m][0..16*strips-1] += one column group times 32 inputs of M tokens (y: whole numbers, see add_to)
+ template <int B> inline void column_mul(const uint8_t * blk, const __m512i lut, float base, int strips, const GroupX * x, int M, float * const * y) {
+     for (int m = 0; m < M; m += 8) {
+         #define F(k) if (WAYS_COLS == 1 || M > WAYS_UP_TO) column_fixed<B, k>(blk, lut, base, strips, x + m, y + m); else if (WAYS_COLS == 2) column_ways<B, k, 2>(blk, lut, base, strips, x + m, y + m); else column_ways<B, k, 4>(blk, lut, base, strips, x + m, y + m)
+diff --git a/same_bits.cpp b/same_bits.cpp
+new file mode 100644
+index 0000000..4b1f0b2
+--- /dev/null
++++ b/same_bits.cpp
+@@ -0,0 +1,11 @@
++// same_bits MODEL DIR FILE PROMPT CONTEXT TOKENS: are the states of the same tokens the same bits for every pass size?
++#include "engine.h"
++int PF_ROWS = 2048, PF_COLS = 2048;
++int main(int, char ** v) {
++    Engine e(v[1], v[2], 4, 8192); auto file = read_tokens(v[3]); const int32_t * p = file.data() + 1; for (int q = atoi(v[4]); q > 0; q--) p += *p + 1; p++; const int ctx = atoi(v[5]), n = atoi(v[6]);
++    for (int i = 0; i < ctx; i += MAX_BATCH) e.forward(p + i, std::min(MAX_BATCH, ctx - i), i);
++    std::vector<float> a((size_t) n * D);
++    for (int M : {1, 1, 2, 3, 5, 8, 12, 24}) { static bool first = true; double worst = 0; int same = 0; const bool ref = first;
++        for (int i = 0; i < n; i += M) { const int m = std::min(M, n - i); e.forward(p + ctx + i, m, ctx + i); for (int k = 0; k < m; k++) { float * r = &a[(size_t) (i + k) * D], * h = e.hidden + (size_t) k * D; if (ref) { memcpy(r, h, D * 4); continue; } same += !memcmp(r, h, D * 4); double x = 0, y = 0; for (int d = 0; d < D; d++) x += (r[d] - h[d]) * (r[d] - h[d]), y += r[d] * r[d]; worst = std::max(worst, std::sqrt(x / y)); } }
++        if (ref) { first = false; continue; } printf("%2d at a time: %d of %d states the same bits, worst difference %.2g\n", M, same, n, worst); fflush(stdout); }
++}
+-- 
+2.43.0
+

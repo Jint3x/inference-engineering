@@ -1,0 +1,32 @@
+== server, two agents
+PARK_MB=0: turn 1, agent a: prompt 786, first word after 7.8 s | 'Based on the list provided, **6 entries failed**.'
+PARK_MB=0: turn 1, agent b: prompt 786, first word after 7.6 s | 'Five entries failed.'
+PARK_MB=0: turn 2, agent a: prompt 936, first word after 9.4 s | 'The third line is incomplete, so I can only count the two new lines pr'
+PARK_MB=0: turn 2, agent b: prompt 929, first word after 9.0 s | 'The input is incomplete — the last line (b1-4) is cut off, so I can on'
+PARK_MB=0: turn 3, agent a: prompt 1099, first word after 10.7 s | 'The fourth line is incomplete, so I can only count the three new lines'
+PARK_MB=0: turn 3, agent b: prompt 1092, first word after 10.6 s | 'The input is incomplete — the last line (b2-4) is cut off, so I can on'
+PARK_MB=0: turn 4, agent a: prompt 1261, first word after 12.9 s | 'The fourth line is incomplete, so I can only count the three new lines'
+PARK_MB=0: turn 4, agent b: prompt 1254, first word after 13.4 s | 'The input is incomplete — the last line (b3-4) is cut off, so I can on'
+PARK_MB=1024: turn 1, agent a: prompt 786, first word after 8.3 s | 'Based on the list provided, **6 entries failed**.'
+PARK_MB=1024: turn 1, agent b: prompt 786, first word after 8.0 s | 'Five entries failed.'
+PARK_MB=1024: turn 2, agent a: prompt 936, first word after 1.5 s | 'The third line is incomplete, so I can only count the two new lines pr'
+PARK_MB=1024: turn 2, agent b: prompt 929, first word after 1.5 s | 'The input is incomplete — the last line (b1-4) is cut off, so I can on'
+PARK_MB=1024: turn 3, agent a: prompt 1099, first word after 1.6 s | 'The fourth line is incomplete, so I can only count the three new lines'
+PARK_MB=1024: turn 3, agent b: prompt 1092, first word after 1.6 s | 'The input is incomplete — the last line (b2-4) is cut off, so I can on'
+PARK_MB=1024: turn 4, agent a: prompt 1261, first word after 1.7 s | 'The fourth line is incomplete, so I can only count the three new lines'
+PARK_MB=1024: turn 4, agent b: prompt 1254, first word after 1.6 s | 'The input is incomplete — the last line (b3-4) is cut off, so I can on'
+
+== inside one program
+parking 0, turn 0, conversation A: 600 words of prompt, 0 known already, read in 5.11 s, 0 parked (0 MB)
+parking 0, turn 1, conversation B: 600 words of prompt, 62 known already, read in 4.73 s, 0 parked (0 MB)
+parking 0, turn 2, conversation A: 654 words of prompt, 62 known already, read in 5.53 s, 0 parked (0 MB)
+parking 0, turn 3, conversation B: 654 words of prompt, 62 known already, read in 5.68 s, 0 parked (0 MB)
+parking 0, turn 4, conversation A: 708 words of prompt, 62 known already, read in 6.32 s, 0 parked (0 MB)
+parking 0, turn 5, conversation B: 708 words of prompt, 62 known already, read in 6.65 s, 0 parked (0 MB)
+parking 1, turn 0, conversation A: 600 words of prompt, 0 known already, read in 6.21 s, 0 parked (0 MB), same answer
+parking 1, turn 1, conversation B: 600 words of prompt, 62 known already, read in 5.42 s, 1 parked (12 MB), same answer
+parking 1, turn 2, conversation A: 654 words of prompt, 624 known already, read in 0.39 s, 1 parked (12 MB), same answer
+parking 1, turn 3, conversation B: 654 words of prompt, 624 known already, read in 0.37 s, 1 parked (13 MB), same answer
+parking 1, turn 4, conversation A: 708 words of prompt, 678 known already, read in 0.37 s, 1 parked (13 MB), same answer
+parking 1, turn 5, conversation B: 708 words of prompt, 678 known already, read in 0.39 s, 1 parked (14 MB), same answer
+

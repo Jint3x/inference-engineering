@@ -1,0 +1,25 @@
+== request 0
+round 1  main           42.5 with guesses    29.3 one by one
+round 1  new            41.9 with guesses    28.9 one by one
+round 2  new            40.7 with guesses    28.4 one by one
+round 2  main           45.5 with guesses    27.9 one by one
+round 3  main           35.8 with guesses    23.2 one by one
+round 3  new            44.1 with guesses    28.2 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+main           42.5 with guesses (1.000x)     27.9 one by one (1.000x)   same answer as main's first run: 1 of 3, as its own first: 1
+new            41.9 with guesses (0.986x)     28.4 one by one (1.018x)   same answer as main's first run: 0 of 3, as its own first: 3
+
+== agent request 2, 5,394 tokens
+round 1  main           25.8 with guesses    20.6 one by one
+round 1  new            27.6 with guesses    22.1 one by one
+round 2  new            28.0 with guesses    22.5 one by one
+round 2  main           28.6 with guesses    23.1 one by one
+round 3  main           28.8 with guesses    23.9 one by one
+round 3  new            27.9 with guesses    24.2 one by one
+round 4  new            22.9 with guesses    20.1 one by one
+round 4  main           22.4 with guesses    18.9 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+main           27.2 with guesses (1.000x)     21.9 one by one (1.000x)   same answer as main's first run: 4 of 4, as its own first: 4
+new            27.8 with guesses (1.001x)     22.3 one by one (1.038x)   same answer as main's first run: 4 of 4, as its own first: 4
