@@ -1,0 +1,952 @@
+diff --git a/common/speculative-dflash-impl.h b/common/speculative-dflash-impl.h
+index 940b33e..fa57914 100644
+--- a/common/speculative-dflash-impl.h
++++ b/common/speculative-dflash-impl.h
+@@ -108,6 +108,7 @@ struct common_speculative_state_dflash : public common_speculative_state {
+     int32_t cross_ctx = 0;
+     bool is_dspark = false;
+     bool is_dsv4_dspark = false;
++    bool has_confidence = false;
+     bool is_dflash2 = false;
+     bool ready = false;
+ 
+@@ -159,6 +160,10 @@ struct common_speculative_state_dflash : public common_speculative_state {
+             is_dflash2 = std::atoi(selector_top_k) > 0;
+         }
+         const bool has_dspark_head = llama_model_dflash_has_dspark_head(model_dft);
++        char confidence_head[8] = {};
++        has_confidence = is_dspark && !is_dsv4_dspark &&
++            llama_model_meta_val_str(model_dft, "dflash.has_confidence_head", confidence_head, sizeof(confidence_head)) >= 0 &&
++            std::string(confidence_head) == "true";
+         if (is_dspark != has_dspark_head) {
+             LOG_ERR("%s: %s stage requires %s DSpark Markov tensors\n", __func__,
+                     is_dspark ? "dspark" : "dflash",
+@@ -391,7 +396,7 @@ struct common_speculative_state_dflash : public common_speculative_state {
+             common_batch_add(batch, mask_token_id, draft_pos_base + i, { 0 }, output_mask_rows);
+         }
+ 
+-        llama_set_dflash_want_logits(ctx_dft, params.p_min > 0.0f);
++        llama_set_dflash_want_logits(ctx_dft, params.p_min > 0.0f && !has_confidence);
+ 
+         const int decode_status = llama_decode(ctx_dft, batch);
+         if (cache_plan.rebuild_cache && cache_needs_update) {
+@@ -475,8 +480,15 @@ struct common_speculative_state_dflash : public common_speculative_state {
+         }
+ 
+         result.reserve((size_t) n_keep);
+-        const bool want_prob = params.p_min > 0.0f;
++        const bool want_prob = params.p_min > 0.0f && !has_confidence;
++        float p_reached = 1.0f;     // probability that the target accepts everything up to this token
+         for (int32_t i = 0; i < n_keep; ++i) {
++            if (has_confidence && params.p_min > 0.0f) {
++                p_reached *= llama_get_dflash_draft_confidence_ith(ctx_dft, i);
++                if (p_reached < params.p_min) {
++                    break;
++                }
++            }
+             llama_token id = llama_get_dflash_draft_token_ith(ctx_dft, i);
+             float prob = 1.0f;
+             if (id == LLAMA_TOKEN_NULL || want_prob) {
+diff --git a/ggml/src/CMakeLists.txt b/ggml/src/CMakeLists.txt
+index 9bd1784..9409996 100644
+--- a/ggml/src/CMakeLists.txt
++++ b/ggml/src/CMakeLists.txt
+@@ -182,6 +182,7 @@ if (GGML_IQK_MUL_MAT)
+     set(GGML_SOURCES_IQK_MM iqk/iqk_mul_mat.cpp
+                             iqk/iqk_kda.cpp
+                             iqk/iqk_flash_attn.cpp
++                            iqk/iqk_flash_attn_amx.cpp
+                             iqk/fa/iqk_fa_576_512.cpp
+                             iqk/fa/iqk_fa_512_512.cpp
+                             iqk/fa/iqk_fa_320_256.cpp
+diff --git a/ggml/src/ggml.c b/ggml/src/ggml.c
+index 34255ee..392dc33 100644
+--- a/ggml/src/ggml.c
++++ b/ggml/src/ggml.c
+@@ -19888,6 +19888,17 @@ static bool ggml_compute_forward_moe_clear_empty(
+ 
+ // ggml_compute_forward_mul_mat_id
+ 
++// Which weights does a thread read when it gets this chunk? Only a hint for read-ahead, so rows in blocks of 16 are close enough.
++static const char * ggml_moe_chunk_weights(const int64_t * counts, int n_as, int per_expert, int chunk_id,
++        const char * data, size_t expert_size, size_t row_size, int64_t n_rows) {
++    for (int a = 0; a < n_as; a++) {
++        if (counts[a] == 0) continue;
++        if (chunk_id < per_expert) return data + a*expert_size + chunk_id*((n_rows/16 + per_expert - 1)/per_expert)*16*row_size;
++        chunk_id -= per_expert;
++    }
++    return NULL;
++}
++
+ static void ggml_compute_forward_mul_mat_id(
+         const struct ggml_compute_params * params,
+               struct ggml_tensor * dst) {
+@@ -20065,6 +20076,9 @@ static void ggml_compute_forward_mul_mat_id(
+ 
+             const char * src0_cur = src0_data + cur_a*nb02 + e_r0*nb01;
+ 
++            const int next_id = idle ? total_chunks : atomic_fetch_add(counter, 1);
++            iqk_set_next_read(ggml_moe_chunk_weights(matrix_row_counts, n_as, chunks_per_expert, next_id, src0_data + e_r0*nb01, nb02, nb01, e_nr));
++
+             if (!iqk_mul_mat_moe(e_nr, matrix_row_counts[cur_a], ne00, ne11,
+                         src0->type, src0_cur, nb01,
+                         vec_dot_type, (const char *)wdata_mm, row_size_mm,
+@@ -20077,7 +20091,7 @@ static void ggml_compute_forward_mul_mat_id(
+             }
+             if (idle) break;
+ 
+-            chunk_id = atomic_fetch_add(counter, 1);
++            chunk_id = next_id;
+         }
+         return;
+     }
+@@ -20457,6 +20471,10 @@ static void ggml_compute_forward_mul_mat_id_up_gate(
+                 ggml_numa_exact_cols_offset_rows(&nt_gate, own_r0);
+             }
+         }
++        const int next_id = atomic_fetch_add(counter, 1);
++        iqk_set_next_read(ggml_moe_chunk_weights(matrix_row_counts, n_as, chunks_per_expert_ug, next_id,
++                    (src0_2 ? src0_2_data : src0_1_data) + own_r0*nb01, nb02, nb01, own_nr));
++
+         if (!iqk_moe_fused_up_gate(own_nr, matrix_row_counts[cur_a], ne00, ne11, dst->op_params[0],
+                             type, src0_1_cur, src0_2_cur, nb01,
+                             vec_dot_type, (const char *)wdata_ug, row_size_ug,
+@@ -20468,7 +20486,7 @@ static void ggml_compute_forward_mul_mat_id_up_gate(
+             GGML_ABORT("fatal error");
+         }
+ 
+-        chunk_id_ug = atomic_fetch_add(counter, 1);
++        chunk_id_ug = next_id;
+     }
+ 
+ #else
+@@ -25211,6 +25229,7 @@ void ggml_compute_forward_flash_attn_ext_f16(
+     // For now we do not implement sinks in the iqk FA implementation
+     // DSV4 marks its FA nodes with the shared generic-FA backend hint.
+     const bool use_iqk_fa = dst->op_params[4] != GGML_FLASH_ATTN_EXT_IQK_DISABLED;
++    if (use_iqk_fa && iqk_flash_attn_amx(dst, params->wdata, (barrier_t)ggml_barrier, (void *)params->shared, ith, nth)) return;
+     if (use_iqk_fa && iqk_flash_attn_noalibi(q->type, mask ? mask->type : GGML_TYPE_F16, max_bias,
+                 q->ne[3], q->ne[2], q->nb[3], q->nb[2],
+                 k->ne[3], k->ne[2], k->nb[3], k->nb[2],
+@@ -32117,6 +32136,8 @@ struct ggml_cplan ggml_graph_plan(const struct ggml_cgraph * cgraph, int n_threa
+ #if GGML_USE_IQK_MULMAT
+                     size_t size = iqk_fa_work_buffer_size(node, n_tasks);
+                     cur = MAX(cur, size);
++                    size = iqk_flash_attn_amx_work_size(node, n_tasks);
++                    cur = MAX(cur, size);
+ #endif
+                 } break;
+             case GGML_OP_LATENT_ATTN:
+diff --git a/ggml/src/iqk/iqk_common.h b/ggml/src/iqk/iqk_common.h
+index 0dcd391..bd4857f 100644
+--- a/ggml/src/iqk/iqk_common.h
++++ b/ggml/src/iqk/iqk_common.h
+@@ -106,6 +106,7 @@ struct DataInfo {
+     size_t        bs2 = 0;
+     const iqk_exact_cols * aec = nullptr;
+     int           row0 = 0, col0 = 0;
++    const char  * next = nullptr;   // what this thread reads after these rows, for read-ahead (null: unknown)
+ 
+     inline const char * src1_row(int iy) const {
+         if (!row_mapping) return cy + (cur_y + iy)*by;
+diff --git a/ggml/src/iqk/iqk_flash_attn_amx.cpp b/ggml/src/iqk/iqk_flash_attn_amx.cpp
+new file mode 100644
+index 0000000..fc541ec
+--- /dev/null
++++ b/ggml/src/iqk/iqk_flash_attn_amx.cpp
+@@ -0,0 +1,310 @@
++//
++// Flash attention with AMX for grouped-query models in which 16 query heads share one key and value head,
++// with the K and V cache in BF16.
++//
++// The scores of 16 query heads against 16 earlier tokens are one tile product: the cache rows are used where they are,
++// the queries are packed once. The weighted sum over V is another one, with pairs of V rows interleaved.
++//
++#include "iqk_config.h"
++#include "iqk_mul_mat.h"
++#include "ggml.h"
++
++#if defined IQK_IMPLEMENT && defined __AMX_BF16__ && defined __AMX_TILE__ && defined __AVX512BF16__ && defined __AVX512BW__ && defined __linux__
++
++#include <immintrin.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++
++namespace {
++
++constexpr int kHeads    = 16;    // query heads per KV head
++constexpr int kBlock    = 32;    // earlier tokens per pair of tiles
++constexpr int kChunk    = 128;   // earlier tokens that stay in cache together
++constexpr int kTile     = 1024;  // bytes
++constexpr int kMaxQueries = 32;  // queries of a prompt that share one interleaved chunk of V
++
++struct Shape {
++    int nq, nkv, nkvh, Dk, Dv;
++    size_t state_size() const { return 2*64 + sizeof(float)*kHeads*Dv; }
++    size_t packed_q()   const { return size_t(Dk/32)*kTile; }
++    size_t packed_v()   const { return size_t(kChunk/kBlock)*(Dv/16)*kTile; }
++    // few queries: threads split the earlier tokens. Many (a prompt): threads split the queries.
++    bool split_kv(int nth) const { return nq < 4*nth; }
++    int  queries(int nth)  const { return split_kv(nth) ? nq : kMaxQueries; }
++    size_t states(int nth) const { return size_t(queries(nth))*nkvh*state_size(); }
++    size_t per_thread(int nth) const {
++        return states(nth) + size_t(queries(nth))*nkvh*packed_q() + packed_v() + kChunk*kHeads*(sizeof(float) + 2);
++    }
++};
++
++bool get_shape(const ggml_tensor * dst, Shape & s) {
++    auto q = dst->src[0], k = dst->src[1], v = dst->src[2], mask = dst->src[3];
++    float max_bias, softcap;
++    std::memcpy(&max_bias, (const float *)dst->op_params + 1, sizeof(float));
++    std::memcpy(&softcap,  (const float *)dst->op_params + 2, sizeof(float));
++    for (int i = 4; i < 10; ++i) if (dst->src[i]) return false;
++    if (q->type != GGML_TYPE_F32 || k->type != GGML_TYPE_BF16 || v->type != GGML_TYPE_BF16 || !mask || mask->type != GGML_TYPE_F16) return false;
++    if (max_bias != 0 || softcap != 0 || q->ne[3] != 1 || mask->ne[2] != 1 || mask->ne[3] != 1) return false;
++    if (q->ne[2] != kHeads*k->ne[2] || v->ne[2] != k->ne[2] || k->ne[0] != 128 || v->ne[0] % 64 || k->ne[1] % kBlock) return false;
++    s = { int(q->ne[1]), int(k->ne[1]), int(k->ne[2]), int(k->ne[0]), int(v->ne[0]) };
++    return true;
++}
++
++bool amx_allowed() {
++    static const bool ok = syscall(SYS_arch_prctl, 0x1023 /* ARCH_REQ_XCOMP_PERM */, 18 /* tile data */) == 0;
++    return ok;
++}
++
++struct TileConfig {
++    TileConfig() {
++        alignas(64) struct { uint8_t palette = 1, start = 0, reserved[14] = {}; uint16_t bytes[16] = {}; uint8_t rows[16] = {}; } c;
++        for (int i = 0; i < 8; ++i) { c.bytes[i] = 64; c.rows[i] = 16; }
++        _tile_loadconfig(&c);
++    }
++    ~TileConfig() { _tile_release(); }
++};
++
++// exp(x) for x <= 0
++inline __m512 exp_neg(__m512 x) {
++    x = _mm512_max_ps(x, _mm512_set1_ps(-100.f));
++    const __m512 n = _mm512_roundscale_ps(_mm512_mul_ps(x, _mm512_set1_ps(1.44269504f)), _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
++    __m512 r = _mm512_fnmadd_ps(n, _mm512_set1_ps(0.693359375f), x);
++    r = _mm512_fnmadd_ps(n, _mm512_set1_ps(-2.12194440e-4f), r);
++    __m512 p = _mm512_set1_ps(8.3333333e-3f);
++    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(4.1666667e-2f));
++    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(1.6666667e-1f));
++    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(0.5f));
++    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(1.0f));
++    p = _mm512_fmadd_ps(p, r, _mm512_set1_ps(1.0f));
++    return _mm512_scalef_ps(p, n);
++}
++
++inline void transpose_16x16(__m512i * x) {
++    __m512i t[16];
++    for (int i = 0; i < 16; i += 2) { t[i] = _mm512_unpacklo_epi32(x[i], x[i+1]); t[i+1] = _mm512_unpackhi_epi32(x[i], x[i+1]); }
++    for (int i = 0; i < 16; i += 4) {
++        x[i  ] = _mm512_unpacklo_epi64(t[i  ], t[i+2]); x[i+1] = _mm512_unpackhi_epi64(t[i  ], t[i+2]);
++        x[i+2] = _mm512_unpacklo_epi64(t[i+1], t[i+3]); x[i+3] = _mm512_unpackhi_epi64(t[i+1], t[i+3]);
++    }
++    for (int i = 0; i < 4; ++i) {
++        t[i   ] = _mm512_shuffle_i32x4(x[i  ], x[i+ 4], 0x88); t[i+ 4] = _mm512_shuffle_i32x4(x[i  ], x[i+ 4], 0xdd);
++        t[i+ 8] = _mm512_shuffle_i32x4(x[i+8], x[i+12], 0x88); t[i+12] = _mm512_shuffle_i32x4(x[i+8], x[i+12], 0xdd);
++    }
++    for (int i = 0; i < 4; ++i) {
++        x[i   ] = _mm512_shuffle_i32x4(t[i  ], t[i+ 8], 0x88); x[i+ 8] = _mm512_shuffle_i32x4(t[i  ], t[i+ 8], 0xdd);
++        x[i+ 4] = _mm512_shuffle_i32x4(t[i+4], t[i+12], 0x88); x[i+12] = _mm512_shuffle_i32x4(t[i+4], t[i+12], 0xdd);
++    }
++}
++
++// queries of 16 heads, scaled: tile p holds dimensions 32p to 32p + 31, a row per pair of dimensions, a column per head
++void pack_q(int Dk, float scale, const char * q, size_t head_stride, char * out) {
++    const auto vscale = _mm512_set1_ps(scale);
++    for (int p = 0; p < Dk/32; ++p) {
++        __m512i x[16];
++        for (int h = 0; h < kHeads; ++h) {
++            auto y = (const float *)(q + h*head_stride) + 32*p;
++            x[h] = (__m512i)_mm512_cvtne2ps_pbh(_mm512_mul_ps(vscale, _mm512_loadu_ps(y + 16)), _mm512_mul_ps(vscale, _mm512_loadu_ps(y)));
++        }
++        transpose_16x16(x);
++        for (int r = 0; r < 16; ++r) _mm512_store_si512(out + p*kTile + 64*r, x[r]);
++    }
++}
++
++// pairs of V rows interleaved: tile [block][d/16], a row per pair of tokens
++void pack_v(int Dv, int n, const char * v, size_t stride, size_t ahead, char * out) {
++    alignas(64) static const uint16_t lo[32] = { 0,32,1,33,2,34,3,35,4,36,5,37,6,38,7,39,8,40,9,41,10,42,11,43,12,44,13,45,14,46,15,47 };
++    alignas(64) static const uint16_t hi[32] = { 16,48,17,49,18,50,19,51,20,52,21,53,22,54,23,55,24,56,25,57,26,58,27,59,28,60,29,61,30,62,31,63 };
++    const auto vlo = _mm512_load_si512(lo), vhi = _mm512_load_si512(hi);
++    for (int b = 0; b < n/kBlock; ++b) for (int r = 0; r < 16; ++r) {
++        auto a0 = v + (size_t(b)*kBlock + 2*r)*stride, a1 = a0 + stride;
++        for (int d = 0; d < Dv/32; ++d) {
++            auto x0 = _mm512_loadu_si512(a0 + 64*d), x1 = _mm512_loadu_si512(a1 + 64*d);
++            _mm_prefetch(a0 + ahead + 64*d, _MM_HINT_T1); _mm_prefetch(a1 + ahead + 64*d, _MM_HINT_T1);
++            auto o = out + (size_t(b)*(Dv/16) + 2*d)*kTile + 64*r;
++            _mm512_store_si512(o,         _mm512_permutex2var_epi16(x0, vlo, x1));
++            _mm512_store_si512(o + kTile, _mm512_permutex2var_epi16(x0, vhi, x1));
++        }
++    }
++}
++
++struct State {
++    float * M, * S, * R;    // per head: largest score, sum of weights, weighted sum of V
++    explicit State(char * p) : M((float *)p), S((float *)(p + 64)), R((float *)(p + 128)) {}
++    void clear(int Dv) { _mm512_store_ps(M, _mm512_set1_ps(-INFINITY)); std::memset(S, 0, 64 + sizeof(float)*kHeads*Dv); }
++};
++
++inline void rescale(float * R, int Dv, const float * factor) {
++    for (int h = 0; h < kHeads; ++h) {
++        if (factor[h] == 1.0f) continue;
++        auto f = _mm512_set1_ps(factor[h]);
++        for (int d = 0; d < Dv; d += 16) _mm512_store_ps(R + h*Dv + d, _mm512_mul_ps(f, _mm512_load_ps(R + h*Dv + d)));
++    }
++}
++
++// one query (16 heads) against n earlier tokens
++void add_chunk(int Dk, int Dv, int n, const char * q, const char * k, size_t stride_k, size_t ahead, const char * packed_v,
++        const ggml_fp16_t * mask, float * scores, char * weights, State & s) {
++    const int nb = n/kBlock;
++    __mmask32 open = 0;
++    for (int i = 0; i < n; i += 32) open |= _mm512_cmpneq_epi16_mask(_mm512_loadu_si512(mask + i), _mm512_set1_epi16((short)0xfc00));
++    if (!open) return;
++
++    (void) Dk;
++    _tile_loadd(4, q, 64); _tile_loadd(5, q + kTile, 64); _tile_loadd(6, q + 2*kTile, 64); _tile_loadd(7, q + 3*kTile, 64);
++    for (int b = 0; b < nb; ++b) {
++        auto k0 = k + size_t(b)*kBlock*stride_k, k1 = k0 + 16*stride_k;
++        _tile_zero(0); _tile_zero(1);
++        _tile_loadd(2, k0,       stride_k); _tile_dpbf16ps(0, 2, 4); _tile_loadd(3, k1,       stride_k); _tile_dpbf16ps(1, 3, 4);
++        _tile_loadd(2, k0 +  64, stride_k); _tile_dpbf16ps(0, 2, 5); _tile_loadd(3, k1 +  64, stride_k); _tile_dpbf16ps(1, 3, 5);
++        _tile_loadd(2, k0 + 128, stride_k); _tile_dpbf16ps(0, 2, 6); _tile_loadd(3, k1 + 128, stride_k); _tile_dpbf16ps(1, 3, 6);
++        _tile_loadd(2, k0 + 192, stride_k); _tile_dpbf16ps(0, 2, 7); _tile_loadd(3, k1 + 192, stride_k); _tile_dpbf16ps(1, 3, 7);
++        _tile_stored(0, scores + size_t(b)*kBlock*kHeads, 64); _tile_stored(1, scores + (size_t(b)*kBlock + 16)*kHeads, 64);
++        if (ahead) for (int i = 0; i < kBlock; ++i) for (int l = 0; l < 4; ++l) _mm_prefetch(k0 + ahead + i*stride_k + 64*l, _MM_HINT_T1);
++    }
++
++    __m512 top = _mm512_load_ps(s.M);
++    const __m512 old = top;
++    for (int i = 0; i < n; ++i) {
++        __m512 x = _mm512_load_ps(scores + size_t(i)*kHeads);
++        if (mask[i]) { x = _mm512_add_ps(x, _mm512_set1_ps(mask[i] == 0xfc00 ? -INFINITY : _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128(mask[i]))))); _mm512_store_ps(scores + size_t(i)*kHeads, x); }
++        top = _mm512_max_ps(top, x);
++    }
++    __m512 sum = _mm512_load_ps(s.S);
++    if (_mm512_cmp_ps_mask(top, old, _CMP_GT_OQ)) {
++        alignas(64) float factor[16];
++        _mm512_store_ps(factor, exp_neg(_mm512_sub_ps(old, top)));
++        rescale(s.R, Dv, factor);
++        sum = _mm512_mul_ps(sum, _mm512_load_ps(factor));
++        _mm512_store_ps(s.M, top);
++    }
++
++    alignas(64) static const uint16_t pair[32] = { 0,16,1,17,2,18,3,19,4,20,5,21,6,22,7,23,8,24,9,25,10,26,11,27,12,28,13,29,14,30,15,31 };
++    const auto vpair = _mm512_load_si512(pair);
++    for (int b = 0; b < nb; ++b) {
++        __m512i x[16];
++        for (int r = 0; r < 16; ++r) {
++            auto p  = scores + (size_t(b)*kBlock + 2*r)*kHeads;
++            auto w0 = exp_neg(_mm512_sub_ps(_mm512_load_ps(p), top)), w1 = exp_neg(_mm512_sub_ps(_mm512_load_ps(p + 16), top));
++            sum  = _mm512_add_ps(sum, _mm512_add_ps(w0, w1));
++            x[r] = _mm512_permutexvar_epi16(vpair, (__m512i)_mm512_cvtne2ps_pbh(w1, w0));
++        }
++        transpose_16x16(x);
++        for (int h = 0; h < 16; ++h) _mm512_store_si512(weights + size_t(b)*kTile + 64*h, x[h]);
++    }
++    _mm512_store_ps(s.S, sum);
++
++    const int nd = Dv/16; const size_t row = sizeof(float)*Dv;
++    for (int d = 0; d < nd; d += 4) {
++        auto R = s.R + 16*d;
++        _tile_loadd(0, R, row); _tile_loadd(1, R + 16, row); _tile_loadd(2, R + 32, row); _tile_loadd(3, R + 48, row);
++        for (int b = 0; b < nb; ++b) {
++            auto v = packed_v + (size_t(b)*nd + d)*kTile;
++            _tile_loadd(4, weights + size_t(b)*kTile, 64);
++            _tile_loadd(5, v, 64);           _tile_dpbf16ps(0, 4, 5);
++            _tile_loadd(6, v + kTile, 64);   _tile_dpbf16ps(1, 4, 6);
++            _tile_loadd(7, v + 2*kTile, 64); _tile_dpbf16ps(2, 4, 7);
++            _tile_loadd(5, v + 3*kTile, 64); _tile_dpbf16ps(3, 4, 5);
++        }
++        _tile_stored(0, R, row); _tile_stored(1, R + 16, row); _tile_stored(2, R + 32, row); _tile_stored(3, R + 48, row);
++    }
++}
++
++}
++
++extern "C" size_t iqk_flash_attn_amx_work_size(const struct ggml_tensor * dst, int nth) {
++    Shape s;
++    return get_shape(dst, s) && amx_allowed() ? nth*(s.per_thread(nth) + 64) + 64 : 0;
++}
++
++extern "C" bool iqk_flash_attn_amx(const struct ggml_tensor * dst, void * work, barrier_t barrier, void * barrier_data, int ith, int nth) {
++    Shape s;
++    if (!get_shape(dst, s) || !amx_allowed()) return false;
++    auto q = dst->src[0], k = dst->src[1], v = dst->src[2], mask = dst->src[3];
++    float scale; std::memcpy(&scale, dst->op_params, sizeof(float));
++
++    const size_t per_thread = (s.per_thread(nth) + 63) & ~size_t(63), state_size = s.state_size();
++    auto base = (char *)(((uintptr_t)work + 63) & ~uintptr_t(63));
++    auto mine = base + ith*per_thread;
++    const int maxq = s.queries(nth);
++    auto state = [&] (int t, int iq, int g) { return State(base + t*per_thread + (size_t(iq)*s.nkvh + g)*state_size); };
++    auto packed_q = mine + s.states(nth);
++    auto packed_v = packed_q + size_t(maxq)*s.nkvh*s.packed_q();
++    auto scores   = (float *)(packed_v + s.packed_v());
++    auto weights  = (char *)(scores + kChunk*kHeads);
++
++    // queries [q0, q1) against earlier tokens [p0, p1)
++    auto run = [&] (int q0, int q1, int p0, int p1) {
++        for (int iq = q0; iq < q1; ++iq) for (int g = 0; g < s.nkvh; ++g) {
++            state(ith, iq - q0, g).clear(s.Dv);
++            pack_q(s.Dk, scale, (const char *)q->data + iq*q->nb[1] + size_t(g)*kHeads*q->nb[2], q->nb[2], packed_q + (size_t(iq - q0)*s.nkvh + g)*s.packed_q());
++        }
++        for (int p = p0; p < p1; p += kChunk) {
++            const int n = std::min(kChunk, p1 - p);
++            const size_t ahead_k = p + kChunk < p1 ? kChunk*k->nb[1] : 0, ahead_v = p + kChunk < p1 ? kChunk*v->nb[1] : 0;
++            for (int g = 0; g < s.nkvh; ++g) {
++                pack_v(s.Dv, n, (const char *)v->data + p*v->nb[1] + g*v->nb[2], v->nb[1], ahead_v, packed_v);
++                for (int iq = q0; iq < q1; ++iq) {
++                    auto st = state(ith, iq - q0, g);
++                    add_chunk(s.Dk, s.Dv, n, packed_q + (size_t(iq - q0)*s.nkvh + g)*s.packed_q(), (const char *)k->data + p*k->nb[1] + g*k->nb[2], k->nb[1],
++                            iq == q0 ? ahead_k : 0, packed_v, (const ggml_fp16_t *)((const char *)mask->data + iq*mask->nb[1]) + p, scores, weights, st);
++                }
++            }
++        }
++    };
++    auto row = [&] (int iq, int h) { return (float *)((char *)dst->data + (size_t(iq)*dst->ne[1] + h)*dst->nb[1]); };
++
++    if (!s.split_kv(nth)) {
++        TileConfig config;
++        const int first = int(int64_t(s.nq)*ith/nth), last = int(int64_t(s.nq)*(ith + 1)/nth);
++        for (int q0 = first; q0 < last; q0 += maxq) {
++            const int q1 = std::min(last, q0 + maxq);
++            run(q0, q1, 0, s.nkv);
++            for (int iq = q0; iq < q1; ++iq) for (int g = 0; g < s.nkvh; ++g) {
++                auto st = state(ith, iq - q0, g);
++                for (int h = 0; h < kHeads; ++h) {
++                    auto out = row(iq, g*kHeads + h);
++                    const auto norm = _mm512_set1_ps(1/st.S[h]);
++                    for (int d = 0; d < s.Dv; d += 16) _mm512_storeu_ps(out + d, _mm512_mul_ps(norm, _mm512_load_ps(st.R + h*s.Dv + d)));
++                }
++            }
++        }
++        return true;
++    }
++
++    {
++        TileConfig config;
++        const int nb = s.nkv/kBlock;
++        run(0, s.nq, kBlock*int(int64_t(nb)*ith/nth), kBlock*int(int64_t(nb)*(ith + 1)/nth));
++    }
++    barrier(barrier_data);
++    const int total = s.nq*s.nkvh*kHeads;
++    for (int i = ith; i < total; i += nth) {
++        const int h = i % kHeads, g = i/kHeads % s.nkvh, iq = i/(kHeads*s.nkvh);
++        float top = -INFINITY, sum = 0;
++        for (int t = 0; t < nth; ++t) top = std::max(top, state(t, iq, g).M[h]);
++        auto out = row(iq, g*kHeads + h);
++        std::memset(out, 0, sizeof(float)*s.Dv);
++        for (int t = 0; t < nth; ++t) {
++            auto st = state(t, iq, g);
++            if (st.M[h] == -INFINITY) continue;
++            const float c = std::exp(st.M[h] - top);
++            sum += c*st.S[h];
++            const auto vc = _mm512_set1_ps(c);
++            for (int d = 0; d < s.Dv; d += 16) _mm512_storeu_ps(out + d, _mm512_fmadd_ps(vc, _mm512_load_ps(st.R + h*s.Dv + d), _mm512_loadu_ps(out + d)));
++        }
++        const auto norm = _mm512_set1_ps(1/sum);
++        for (int d = 0; d < s.Dv; d += 16) _mm512_storeu_ps(out + d, _mm512_mul_ps(norm, _mm512_loadu_ps(out + d)));
++    }
++    return true;
++}
++
++#else
++
++extern "C" size_t iqk_flash_attn_amx_work_size(const struct ggml_tensor *, int) { return 0; }
++extern "C" bool iqk_flash_attn_amx(const struct ggml_tensor *, void *, barrier_t, void *, int, int) { return false; }
++
++#endif
+diff --git a/ggml/src/iqk/iqk_gemm_legacy_quants.cpp b/ggml/src/iqk/iqk_gemm_legacy_quants.cpp
+index 6ceeb6d..6f4a543 100644
+--- a/ggml/src/iqk/iqk_gemm_legacy_quants.cpp
++++ b/ggml/src/iqk/iqk_gemm_legacy_quants.cpp
+@@ -2312,16 +2312,68 @@ static void mul_mat_q8_0_r8_q8_2(int n, const void * vx, size_t bx, const DataIn
+ #endif
+ 
+ #ifdef HAVE_FANCY_SIMD
++#ifndef IQK_READ_AHEAD
++#define IQK_READ_AHEAD 4096
++#endif
++
++// 64 rows for a few tokens at a time. Every weight then comes from memory and is used only once or twice, so the four groups
++// of 16 rows are worked on in turn: four places in memory at once are read faster than one after the other.
++template <typename Dequant, int nrc_y>
++static void mul_mat_iqX_ks_r16_q8_K_x4(int nb, const char * x, size_t bx, const Q8<nrc_y>& q8, const DataInfo& info, int ix, const char * next) {
++    using block = typename Dequant::type;
++    constexpr int k_groups = 4;
++    const size_t group = 16*bx, start = 16*sizeof(float);
++    Dequant deq;
++    __m512i qx[8];
++    __m512  acc[k_groups][nrc_y] = {};
++    for (int ibl = 0; ibl < nb/8; ++ibl) {
++        __m512i sumi[k_groups][nrc_y] = {};
++        for (int k = 0; k < 8; ++k) {
++            const size_t at = start + (8*ibl + k)*sizeof(block), ahead = at + IQK_READ_AHEAD;
++            _Pragma("GCC unroll 4")
++            for (int g = 0; g < k_groups; ++g) {
++                const char * from = ahead < group ? x + g*group + ahead : next ? next + g*group + ahead - group : nullptr;
++                if (from) for (size_t line = 0; line < sizeof(block); line += 64) _mm_prefetch(from + line, _MM_HINT_T0);
++                __m512i iscales, imins;
++                deq.prepare_block(*(const block *)(x + g*group + at), iscales, imins, qx);
++                _Pragma("GCC unroll 8")
++                for (int iy = 0; iy < nrc_y; ++iy) {
++                    auto & by = q8.y[iy][ibl];
++                    auto isum = qx_r8_q8_dot_product(qx, by.qs+32*k);
++                    isum = _mm512_dpwssd_epi32(isum, imins, _mm512_set1_epi16(by.bsums[2*k]+by.bsums[2*k+1]));
++                    sumi[g][iy] = _mm512_add_epi32(sumi[g][iy], _mm512_mullo_epi32(isum, iscales));
++                }
++            }
++        }
++        for (int g = 0; g < k_groups; ++g) {
++            auto d4 = _mm512_loadu_ps((const float *)(x + g*group));
++            for (int iy = 0; iy < nrc_y; ++iy) {
++                acc[g][iy] = _mm512_fmadd_ps(_mm512_mul_ps(d4, _mm512_set1_ps(q8.scale(iy, ibl))), _mm512_cvtepi32_ps(sumi[g][iy]), acc[g][iy]);
++            }
++        }
++    }
++    for (int g = 0; g < k_groups; ++g) for (int iy = 0; iy < nrc_y; ++iy) info.store(ix + 16*g, iy, acc[g][iy]);
++}
++
+ template <typename Dequant, int nrc_y>
+ static void mul_mat_iqX_ks_r16_q8_K(int n, const void * vx, size_t bx, const DataInfo& info, int nrc_x) {
+     GGML_ASSERT(nrc_x % 16 == 0);
+     Q8<nrc_y> q8(info);
+     int nb = n / QK8_0;
++    int first_x = 0;
++    if constexpr (nrc_y <= 4) {
++        if (nb % 8 == 0) {
++            for (; first_x + 64 <= nrc_x; first_x += 64) {
++                auto next = first_x + 64 < nrc_x ? (const char *)vx + (first_x + 64)*bx : info.next;
++                mul_mat_iqX_ks_r16_q8_K_x4<Dequant, nrc_y>(nb, (const char *)vx + first_x*bx, bx, q8, info, first_x, next);
++            }
++        }
++    }
+     __m512i qx[8];
+     Dequant deq;
+     __m512 acc[nrc_y] = {};
+     __m512i sumi[nrc_y] = {};
+-    for (int ix = 0; ix < nrc_x; ix += 16) {
++    for (int ix = first_x; ix < nrc_x; ix += 16) {
+         auto dptr = (const float *)((const char *)vx + ix*bx);
+         auto d4   = _mm512_loadu_ps(dptr);
+         auto iq   = (const typename Dequant::type *)(dptr + 16);
+diff --git a/ggml/src/iqk/iqk_mul_mat.cpp b/ggml/src/iqk/iqk_mul_mat.cpp
+index 3617d41..5d57d6b 100644
+--- a/ggml/src/iqk/iqk_mul_mat.cpp
++++ b/ggml/src/iqk/iqk_mul_mat.cpp
+@@ -1,3 +1,4 @@
++#include <utility>
+ // -*- mode:c++;indent-tabs-mode:nil;c-basic-offset:4;coding:utf-8 -*-
+ // vi: set et ft=cpp fenc=utf-8 :vi
+ //
+@@ -60,6 +61,8 @@
+ 
+ namespace {
+ 
++thread_local const char * t_next_read = nullptr;
++
+ struct MulMat {
+     std::array<mul_mat_t, IQK_MAX_NY> funcs = {};
+     mul_mat_t func16 = nullptr;
+@@ -69,6 +72,7 @@ struct MulMat {
+ #else
+         constexpr int k_x_step = 64; // This works best on my Ryzen-7950X (but differences to other tile size are small)
+ #endif
++        info.next = std::exchange(t_next_read, nullptr);
+         if (func16 && nrc_y >= 16) {
+             int n_step = (nrc_y - info.cur_y)/16;
+             for (int ix = 0; ix < nrc_x; ix += k_x_step) {
+@@ -99,6 +103,7 @@ struct MulMat {
+                     auto this_info = info;
+                     this_info.s += ix;
+                     this_info.row0 += ix;
++                    if (ix + k_x_step < nrc_x) this_info.next = (const char *)vx + (ix + k_x_step)*bx;
+                     int this_nrc_x = ix + k_x_step <= nrc_x ? k_x_step : nrc_x - ix;
+                     for (int iy = 0; iy < my1; ++iy) {
+                         funcs[ny1-1](n, (const void *)((const char *)vx + ix*bx), bx, this_info, this_nrc_x);
+@@ -116,6 +121,7 @@ struct MulMat {
+                     auto this_info = info;
+                     this_info.s += ix;
+                     this_info.row0 += ix;
++                    if (ix + k_x_step < nrc_x) this_info.next = (const char *)vx + (ix + k_x_step)*bx;
+                     int this_nrc_x = ix + k_x_step <= nrc_x ? k_x_step : nrc_x - ix;
+                     for (int iy = 0; iy < n_step; ++iy) {
+                         funcs[ny-1](n, (const void *)((const char *)vx + ix*bx), bx, this_info, this_nrc_x);
+@@ -155,12 +161,13 @@ struct MulMat {
+         constexpr int k_x_step = 64; // This works best on my Ryzen-7950X (but differences to other tile size are small)
+ #endif
+         auto op = ggml_unary_op(unary_op);
++        info.next = std::exchange(t_next_read, nullptr);
+         float tmp[k_x_step*16];
+-        auto with_aec = [row_base] (const DataInfo & info, const iqk_exact_cols * aec, int ix) {
+-            DataInfo r = info; if (aec) { r.aec = aec; r.row0 = row_base + ix; } return r;
++        auto with_aec = [row_base] (const DataInfo & info, const iqk_exact_cols * aec, int ix, const char * next) {
++            DataInfo r = info; if (aec) { r.aec = aec; r.row0 = row_base + ix; } r.next = next; return r;
+         };
+-        auto process = [&tmp, &with_aec, n, op, vx_gate, vx_up, gate_b, up_b, bx, xstep = k_x_step, limit, situ_beta, situ_beta_linear, aec_up, aec_gate] (mul_mat_t func, const DataInfo& this_info, int ix, int this_nrc_x, int ny) {
+-            func(n, (const void *)((const char *)vx_gate + ix*bx), bx, with_aec(this_info, aec_gate, ix), this_nrc_x);
++        auto process = [&tmp, &with_aec, n, nrc_x, op, vx_gate, vx_up, gate_b, up_b, bx, xstep = k_x_step, limit, situ_beta, situ_beta_linear, aec_up, aec_gate] (mul_mat_t func, const DataInfo& this_info, int ix, int this_nrc_x, int ny) {
++            func(n, (const void *)((const char *)vx_gate + ix*bx), bx, with_aec(this_info, aec_gate, ix, (const char *)vx_up + ix*bx), this_nrc_x);
+             for (int ky = 0; ky < ny; ++ky) {
+                 if (gate_b) {
+                     auto b = gate_b + ix;
+@@ -176,7 +183,8 @@ struct MulMat {
+                     for (int j = 0; j < this_nrc_x; ++j) tmp[ky*xstep + j] = std::min(tmp[ky*xstep + j], limit);
+                 }
+             }
+-            func(n, (const void *)((const char *)vx_up + ix*bx), bx, with_aec(this_info, aec_up, ix), this_nrc_x);
++            func(n, (const void *)((const char *)vx_up + ix*bx), bx, with_aec(this_info, aec_up, ix,
++                        ix + xstep < nrc_x ? (const char *)vx_gate + (ix + xstep)*bx : this_info.next), this_nrc_x);
+             for (int ky = 0; ky < ny; ++ky) {
+                 auto result = this_info.dst_row(ky);
+                 if (up_b) {
+@@ -1051,6 +1059,10 @@ extern "C" IQK_API bool iqk_mul_mat_moe(long Nx, long Ny, long ne00, int ne11,
+     return true;
+ }
+ 
++extern "C" IQK_API void iqk_set_next_read(const void * next) {
++    t_next_read = (const char *)next;
++}
++
+ extern "C" IQK_API bool iqk_moe_fused_up_gate(long Nx, long Ny, long ne00, int ne11, int unary_op,
+         int typeA, const void * Aup, const void * Agate, long strideA,
+         int typeB, const void * B, long strideB,
+diff --git a/ggml/src/iqk/iqk_mul_mat.h b/ggml/src/iqk/iqk_mul_mat.h
+index feda7e5..44c80a2 100644
+--- a/ggml/src/iqk/iqk_mul_mat.h
++++ b/ggml/src/iqk/iqk_mul_mat.h
+@@ -48,6 +48,9 @@ IQK_API bool iqk_moe_fused_up_gate(long Nx, long Ny, long ne00, int ne11, int un
+ 
+ IQK_API int iqk_dequant_type(int type, int Ny);
+ 
++// Tell the next matrix multiplication of this thread which weights the thread reads after it (a hint for read-ahead).
++IQK_API void iqk_set_next_read(const void * next);
++
+ IQK_API void iqk_vec_dot_f8_e4m3_ks(int n, float * s, size_t bs, const void * x, size_t bx,
+         const void * y, size_t by, int nrc);
+ IQK_API void iqk_vec_dot_f8_e4m3_b128(int n, float * s, size_t bs, const void * x, size_t bx,
+@@ -56,10 +59,13 @@ IQK_API void iqk_vec_dot_f8_e4m3_b128(int n, float * s, size_t bs, const void *
+ 
+ struct ggml_tensor;
+ 
+-IQK_API size_t iqk_fa_work_buffer_size(const struct ggml_tensor * dst, int nthread);
+-
+ typedef void (*barrier_t) (void *);
+ 
++IQK_API size_t iqk_fa_work_buffer_size(const struct ggml_tensor * dst, int nthread);
++// Attention with AMX for 16 query heads per key and value head and a BF16 cache. Returns false for anything else.
++IQK_API size_t iqk_flash_attn_amx_work_size(const struct ggml_tensor * dst, int nth);
++IQK_API bool   iqk_flash_attn_amx(const struct ggml_tensor * dst, void * work_buffer, barrier_t barrier, void * barrier_data, int ith, int nth);
++
+ IQK_API bool iqk_flash_attn_noalibi(int type_q, int type_mask, float max_bias,
+                             int neq3, int neq2, long nbq3, long nbq2,
+                             int nek3, int nek2, long nbk3, long nbk2,
+diff --git a/src/graphs/build_dflash.cpp b/src/graphs/build_dflash.cpp
+index ac444df..0624102 100644
+--- a/src/graphs/build_dflash.cpp
++++ b/src/graphs/build_dflash.cpp
+@@ -1,6 +1,7 @@
+ #include "../llama-build-context.h"
+ #include "../llama-context.h"
+ #include "../llama-model.h"
++#include "../llama-spec-features-dflash.h"
+ 
+ #include <cmath>
+ 
+@@ -67,7 +68,9 @@ ggml_tensor * llm_build_context::build_dspark_logits(
+         llm_build_context & llm,
+         ggml_tensor * base_logits,
+         ggml_tensor * input_tokens,
+-        ggml_tensor ** draft_tokens_out) {
++        ggml_tensor ** draft_tokens_out,
++        ggml_tensor * hidden,
++        ggml_tensor ** confidence_out) {
+     ggml_context * ctx0 = llm.ctx0;
+     const llama_model & model = llm.model;
+ 
+@@ -83,6 +86,7 @@ ggml_tensor * llm_build_context::build_dspark_logits(
+     ggml_tensor * previous = ggml_view_1d(ctx0, input_tokens, 1, 0);
+     ggml_tensor * chained = nullptr;
+     ggml_tensor * draft_tokens = nullptr;
++    ggml_tensor * confidence = nullptr;
+ 
+     for (int64_t i = 0; i < n_tokens; ++i) {
+         ggml_tensor * markov_w1 = ggml_get_rows_ext(
+@@ -103,8 +107,21 @@ ggml_tensor * llm_build_context::build_dspark_logits(
+         if (i + 1 < n_tokens) {
+             previous = token;
+         }
++        if (confidence_out != nullptr && hidden != nullptr && model.dspark_conf_proj != nullptr) {
++            // how likely the target model accepts this token, given that it accepted the ones before
++            ggml_tensor * row = ggml_view_2d(ctx0, hidden, hidden->ne[0], 1, hidden->nb[1], (size_t) i * hidden->nb[1]);
++            ggml_tensor * token_row = markov_w1->type == GGML_TYPE_F32 ? markov_w1 : ggml_cast(ctx0, markov_w1, GGML_TYPE_F32);
++            ggml_tensor * conf = llm_build_mm(model, ctx0, model.dspark_conf_proj, ggml_concat(ctx0, row, token_row, 0));
++            if (model.dspark_conf_proj_b != nullptr) {
++                conf = ggml_add(ctx0, conf, model.dspark_conf_proj_b);
++            }
++            confidence = confidence == nullptr ? conf : ggml_concat(ctx0, confidence, conf, 1);
++        }
+     }
+ 
++    if (confidence_out != nullptr) {
++        *confidence_out = confidence;
++    }
+     if (draft_tokens_out != nullptr) {
+         *draft_tokens_out = draft_tokens;
+     }
+@@ -366,7 +383,10 @@ ggml_cgraph * llm_build_context::build_dflash() {
+     const int64_t ctx_len = lctx.dflash.visible_cross_ctx > 0
+             ? (int64_t) lctx.dflash.visible_cross_ctx
+             : std::max<int64_t>(1, (int64_t) cparams.n_ctx - (int64_t) hparams.dflash_block_size);
+-    const int64_t n_kv_total = GGML_PAD(ctx_len + n_tokens, (int64_t) llama_kv_cache::get_padding(flash_attn));
++    // the draft tokens' own keys and values go behind the filled part of the cache, so that only this part is read
++    const int64_t n_draft = hparams.dflash_block_size;
++    const int64_t n_kv_total = GGML_PAD(llama_dflash_tail_slot(lctx, (int32_t) n_draft) + std::max<int64_t>(n_draft, n_tokens),
++            (int64_t) llama_kv_cache::get_padding(flash_attn));
+ 
+     GGML_ASSERT(n_embd_head_k == n_embd_head_v);
+     GGML_ASSERT(n_target_features > 0);
+@@ -620,7 +640,14 @@ ggml_cgraph * llm_build_context::build_dflash() {
+     }
+ 
+     GGML_ASSERT(model.output_mtp != nullptr);
+-    ggml_tensor * result = build_output(lctx, ctx0, inpL, model.output_mtp, model.output_norm, cb);
++    ggml_tensor * hidden_normed = nullptr;
++    ggml_tensor * result = nullptr;
++    if (lctx.dflash.dspark && model.dspark_conf_proj != nullptr && !model.output_mtp->extra) {
++        hidden_normed = llm_build_norm(ctx0, inpL, hparams, model.output_norm, nullptr, LLM_NORM_RMS, cb, -1);
++        result = build_output(lctx, ctx0, hidden_normed, model.output_mtp, cb);
++    } else {
++        result = build_output(lctx, ctx0, inpL, model.output_mtp, model.output_norm, cb);
++    }
+     if (is_dflash2) {
+         if (hparams.f_logit_scale != 0.0f) {
+             result = ggml_scale(ctx0, result, hparams.f_logit_scale);
+@@ -639,6 +666,7 @@ ggml_cgraph * llm_build_context::build_dflash() {
+     ggml_build_forward_expand(gf, result);
+ 
+     lctx.dflash.draft_tokens_tensor = nullptr;
++    lctx.dflash.draft_confidence_tensor = nullptr;
+     lctx.dflash.draft_lattice_tensor = nullptr;
+     lctx.dflash.draft_lattice_ids_tensor = nullptr;
+     lctx.dflash.draft_lattice_top_k = 0;
+@@ -709,8 +737,15 @@ ggml_cgraph * llm_build_context::build_dflash() {
+ 
+     ggml_tensor * draft_tokens = nullptr;
+     if (lctx.dflash.dspark) {
+-        result = build_dspark_logits(*this, result, lctx.inp_tokens, &draft_tokens);
++        ggml_tensor * confidence = nullptr;
++        result = build_dspark_logits(*this, result, lctx.inp_tokens, &draft_tokens, hidden_normed, &confidence);
+         cb(result, "result_output", -1);
++        if (confidence != nullptr) {
++            ggml_set_name(confidence, "draft_confidence");
++            ggml_set_output(confidence);
++            ggml_build_forward_expand(gf, confidence);
++        }
++        lctx.dflash.draft_confidence_tensor = confidence;
+     } else {
+         draft_tokens = ggml_argmax(ctx0, result);
+     }
+diff --git a/src/llama-build-context.h b/src/llama-build-context.h
+index 4efbe2b..3fd0d1c 100644
+--- a/src/llama-build-context.h
++++ b/src/llama-build-context.h
+@@ -664,7 +664,9 @@ struct llm_build_context {
+ 
+     static ggml_tensor * build_dspark_logits(llm_build_context & llm,
+             ggml_tensor * base_logits, ggml_tensor * input_tokens,
+-            ggml_tensor ** draft_tokens = nullptr);
++            ggml_tensor ** draft_tokens = nullptr,
++            ggml_tensor * hidden = nullptr,
++            ggml_tensor ** confidence = nullptr);
+ 
+     static ggml_tensor * llm_build_moe_ffn(ggml_context * ctx, llama_context & lctx,
+          ggml_tensor * cur,
+diff --git a/src/llama-context.h b/src/llama-context.h
+index 148542d..c17bf48 100644
+--- a/src/llama-context.h
++++ b/src/llama-context.h
+@@ -611,6 +611,8 @@ struct llama_context {
+ 
+         std::vector<llama_token> draft_tokens;
+         struct ggml_tensor * draft_tokens_tensor = nullptr;
++        std::vector<float> draft_confidence;    // DSpark confidence head, before the sigmoid
++        struct ggml_tensor * draft_confidence_tensor = nullptr;
+         struct ggml_tensor * draft_lattice_tensor = nullptr;
+         struct ggml_tensor * draft_lattice_ids_tensor = nullptr;
+         std::vector<float> draft_lattice;
+diff --git a/src/llama-dflash.cpp b/src/llama-dflash.cpp
+index b653cdd..663e835 100644
+--- a/src/llama-dflash.cpp
++++ b/src/llama-dflash.cpp
+@@ -652,6 +652,7 @@ bool llama_prepare_dflash_graph_inputs(
+     const int32_t cross_ctx = lctx.dflash.visible_cross_ctx > 0
+             ? lctx.dflash.visible_cross_ctx
+             : std::max<int32_t>(1, (int32_t) lctx.cparams.n_ctx - (int32_t) lctx.model.hparams.dflash_block_size);
++    const int32_t tail_slot = llama_dflash_tail_slot(lctx, (int32_t) lctx.model.hparams.dflash_block_size);
+     ggml_tensor * kq_mask = lctx.dflash.kv.kq_mask_tensor;
+     ggml_tensor * kq_mask_swa = lctx.dflash.kv.kq_mask_swa_tensor;
+ 
+@@ -666,9 +667,9 @@ bool llama_prepare_dflash_graph_inputs(
+     const int32_t n_mask_tokens = (int32_t) mask_dims->ne[1];
+     const int32_t n_kv_total = (int32_t) mask_dims->ne[0];
+     ggml_tensor * draft_tail_rows = lctx.dflash.kv.draft_tail_rows_tensor;
+-    if (n_kv_total < cross_ctx + (int32_t) n_tokens) {
+-        LLAMA_LOG_ERROR("%s: invalid DFlash mask shape (n_kv_total=%d < cross_ctx+n_tokens=%d)\n",
+-                __func__, n_kv_total, cross_ctx + (int32_t) n_tokens);
++    if (n_kv_total < tail_slot + (int32_t) n_tokens) {
++        LLAMA_LOG_ERROR("%s: invalid DFlash mask shape (n_kv_total=%d < tail_slot+n_tokens=%d)\n",
++                __func__, n_kv_total, tail_slot + (int32_t) n_tokens);
+         return false;
+     }
+     if (draft_tail_rows == nullptr || draft_tail_rows->type != GGML_TYPE_I32 || draft_tail_rows->ne[0] != (int64_t) n_tokens) {
+@@ -684,7 +685,7 @@ bool llama_prepare_dflash_graph_inputs(
+     const llama_pos last_target_pos = lctx.dflash.target.positions[n_rows - 1];
+     std::vector<int32_t> draft_tail_rows_data((size_t) n_tokens);
+     for (uint32_t i = 0; i < n_tokens; ++i) {
+-        draft_tail_rows_data[(size_t) i] = cross_ctx + (int32_t) i;
++        draft_tail_rows_data[(size_t) i] = tail_slot + (int32_t) i;
+     }
+     ggml_backend_tensor_set(draft_tail_rows, draft_tail_rows_data.data(), 0, ggml_nbytes(draft_tail_rows));
+ 
+@@ -697,12 +698,12 @@ bool llama_prepare_dflash_graph_inputs(
+         const ggml_fp16_t h_zero = ggml_fp32_to_fp16(0.0f);
+         std::vector<ggml_fp16_t> mask_f16(mask_elems, h_inf);
+         std::vector<ggml_fp16_t> row_f16((size_t) n_kv_total, h_inf);
+-        for (int32_t i = 0; i < cross_ctx; ++i) {
++        for (int32_t i = 0; i < tail_slot; ++i) {
+             if (lctx.dflash.kv.cache_slot_valid[(size_t) i]) {
+                 row_f16[(size_t) i] = h_zero;
+             }
+         }
+-        std::fill(row_f16.begin() + cross_ctx, row_f16.begin() + cross_ctx + n_tokens, h_zero);
++        std::fill(row_f16.begin() + tail_slot, row_f16.begin() + tail_slot + n_tokens, h_zero);
+         for (uint32_t j = 0; j < n_tokens; ++j) {
+             std::memcpy(mask_f16.data() + (size_t) j * (size_t) n_kv_total, row_f16.data(), (size_t) n_kv_total * sizeof(ggml_fp16_t));
+         }
+@@ -710,12 +711,12 @@ bool llama_prepare_dflash_graph_inputs(
+     } else {
+         lctx.dflash.target.kq_mask_data.assign(mask_elems, -INFINITY);
+         std::vector<float> row_f32((size_t) n_kv_total, -INFINITY);
+-        for (int32_t i = 0; i < cross_ctx; ++i) {
++        for (int32_t i = 0; i < tail_slot; ++i) {
+             if (lctx.dflash.kv.cache_slot_valid[(size_t) i]) {
+                 row_f32[(size_t) i] = 0.0f;
+             }
+         }
+-        std::fill(row_f32.begin() + cross_ctx, row_f32.begin() + cross_ctx + n_tokens, 0.0f);
++        std::fill(row_f32.begin() + tail_slot, row_f32.begin() + tail_slot + n_tokens, 0.0f);
+         for (uint32_t j = 0; j < n_tokens; ++j) {
+             std::memcpy(lctx.dflash.target.kq_mask_data.data() + (size_t) j * (size_t) n_kv_total, row_f32.data(), (size_t) n_kv_total * sizeof(float));
+         }
+diff --git a/src/llama-spec-features-dflash.cpp b/src/llama-spec-features-dflash.cpp
+index 461863e..975a364 100644
+--- a/src/llama-spec-features-dflash.cpp
++++ b/src/llama-spec-features-dflash.cpp
+@@ -2,6 +2,7 @@
+ #include "llama-spec-features-dflash.h"
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <cstdlib>
+ #include <cstring>
+ #include <random>
+@@ -141,6 +142,24 @@ int32_t llama_model_dflash_target_mask_token_id(const struct llama_model * model
+     return (int32_t) model->vocab.token_mask();
+ }
+ 
++float llama_get_dflash_draft_confidence_ith(struct llama_context * ctx, int32_t i) {
++    llama_synchronize(ctx);
++    if (i < 0 || (size_t) i >= ctx->dflash.draft_confidence.size()) {
++        return -1.0f;
++    }
++    return 1.0f / (1.0f + std::exp(-ctx->dflash.draft_confidence[(size_t) i]));
++}
++
++int32_t llama_dflash_tail_slot(const struct llama_context & ctx, int32_t n_tokens) {
++    const auto & hparams = ctx.model.hparams;
++    const int32_t cross_ctx = ctx.dflash.visible_cross_ctx > 0
++            ? ctx.dflash.visible_cross_ctx
++            : std::max<int32_t>(1, (int32_t) ctx.cparams.n_ctx - (int32_t) hparams.dflash_block_size);
++    // Slots fill up from 0, so everything behind the window's rows is free until the cache wraps around.
++    const int32_t n_rows = ctx.dflash.target.features_n_rows;
++    return hparams.n_swa == 0 && n_rows > 0 && n_rows + n_tokens <= cross_ctx ? n_rows : cross_ctx;
++}
++
+ bool llama_model_dflash_has_dspark_head(const struct llama_model * model) {
+     return model != nullptr &&
+         model->dspark_markov_w1 != nullptr &&
+diff --git a/src/llama-spec-features-dflash.h b/src/llama-spec-features-dflash.h
+index c28a3e4..f79c80b 100644
+--- a/src/llama-spec-features-dflash.h
++++ b/src/llama-spec-features-dflash.h
+@@ -99,6 +99,12 @@ int32_t llama_model_dflash_target_layer_ids(const struct llama_model * model, in
+ int32_t llama_model_dflash_target_mask_token_id(const struct llama_model * model);
+ bool llama_model_dflash_has_dspark_head(const struct llama_model * model);
+ 
++// Probability that the target accepts draft token i once it accepted the tokens before it. Negative without a confidence head.
++float llama_get_dflash_draft_confidence_ith(struct llama_context * ctx, int32_t i);
++
++// First cache slot for the keys and values of the draft tokens themselves
++int32_t llama_dflash_tail_slot(const struct llama_context & ctx, int32_t n_tokens);
++
+ enum llama_dflash_io_mode {
+     LLAMA_DFLASH_IO_MODE_INVALID = 0,
+     LLAMA_DFLASH_IO_MODE_SHARED,
+diff --git a/src/llama.cpp b/src/llama.cpp
+index fefe293..6716264 100644
+--- a/src/llama.cpp
++++ b/src/llama.cpp
+@@ -651,6 +651,11 @@ static uint64_t llama_ubatch_seq_fingerprint(const llama_batch & b, const llm_ar
+ static inline uint64_t model_state_hash(const llama_context & lctx) {
+     uint64_t h = 1469598103934665603ull;
+     auto mix = [&h](uint64_t v) { h ^= v; h *= 1099511628211ull; };
++    if (llm_arch_is_dflash_family(lctx.model.arch)) {
++        // the drafter's graph reads the filled part of its cache, which grows in steps of the padding
++        const int32_t n_draft = lctx.model.hparams.dflash_block_size;
++        mix((uint64_t) GGML_PAD(llama_dflash_tail_slot(lctx, n_draft) + n_draft, (int32_t) llama_kv_cache::get_padding(lctx.cparams.flash_attn)));
++    }
+     if (lctx.model.arch == LLM_ARCH_INKLING2_LOOP || lctx.model.arch == LLM_ARCH_LFM2) {
+         const auto & ckpt = lctx.kv_self.ckpt;
+         mix(lctx.dflash.capture != nullptr);
+@@ -9297,6 +9302,16 @@ static int llama_decode_internal(
+                     (size_t) n_tokens_argmax * sizeof(int32_t));
+             }
+         }
++        lctx.dflash.draft_confidence.clear();
++        if (lctx.dflash.draft_confidence_tensor != nullptr) {
++            ggml_backend_t backend_conf = ggml_backend_sched_get_tensor_backend(
++                lctx.sched, lctx.dflash.draft_confidence_tensor);
++            if (backend_conf != nullptr) {
++                lctx.dflash.draft_confidence.resize((size_t) ggml_nelements(lctx.dflash.draft_confidence_tensor));
++                ggml_backend_tensor_get_async(backend_conf, lctx.dflash.draft_confidence_tensor,
++                    lctx.dflash.draft_confidence.data(), 0, lctx.dflash.draft_confidence.size() * sizeof(float));
++            }
++        }
+ 
+         if (lctx.model.arch == LLM_ARCH_DFLASH2 && lctx.dflash.draft_lattice_tensor != nullptr &&
+                 lctx.dflash.draft_lattice_ids_tensor != nullptr) {
+@@ -11857,10 +11872,13 @@ enum llama_rope_type llama_rope_type(const struct llama_model * model) {
+         case LLM_ARCH_MISTRAL3:
+         case LLM_ARCH_GLM_DSA:
+         case LLM_ARCH_MISTRAL4:
+-        case LLM_ARCH_DFLASH:
+         case LLM_ARCH_MUSE_GLIMMER:
+             return LLAMA_ROPE_TYPE_NORM;
+ 
++        case LLM_ARCH_DFLASH:
++            // the dense drafters are Qwen3 blocks, only the DSV4 ones use interleaved positions
++            return model->hparams.dflash_dsv4 ? LLAMA_ROPE_TYPE_NORM : LLAMA_ROPE_TYPE_NEOX;
++
+         case LLM_ARCH_GLM4:
+         case LLM_ARCH_BAILINGMOE3:
+             // VL files carry mrope sections; text-only files keep NORM rope
