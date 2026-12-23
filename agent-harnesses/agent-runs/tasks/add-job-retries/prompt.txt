@@ -1,0 +1,9 @@
+This folder has a small job queue in Python, jobq. Please add the following. Use only the standard library, and keep everything that works today working.
+
+1. Retries. `enqueue` takes `max_attempts` (default 1). When a job fails and has attempts left, it goes back to "queued" and may be claimed again after a delay: 10 seconds after the first failure, 20 after the second, 40 after the third, and so on. When no attempts are left, it becomes "failed". `get` and `list` also return `attempts` (how often the job was claimed), `max_attempts` and `run_at` (the earliest time it may be claimed, a Unix time).
+2. Priorities. `enqueue` takes `priority` (default 0). `claim` returns the job with the highest priority among those that may run now. With equal priority, the job that was added first goes first.
+3. `Store.stats()` returns how many jobs are in each state, with all four states always present, for example {"queued": 2, "running": 0, "done": 5, "failed": 1}. The command `python3 -m jobq stats --db FILE` prints it as JSON.
+4. The command `add` gets the options `--priority` and `--max-attempts`.
+5. Databases made with the present version must keep working. Opening one adds what is missing and keeps its jobs.
+
+Take the time from the store's `clock`, as the present code does. Add tests for the new behaviour to tests/, update the README, and make sure all tests pass before you finish.

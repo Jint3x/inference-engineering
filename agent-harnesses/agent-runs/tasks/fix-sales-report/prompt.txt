@@ -1,0 +1,10 @@
+The sales report in this folder gives wrong numbers. The README describes how it should work, and the README is right. These complaints came in:
+
+- "The monthly totals are sometimes a cent off from what our accounting says."
+- "An order from the night of 31 January shows up in the wrong month."
+- "We gave refunds in March, but the report shows the full amount."
+- "Some customers appear twice in the list of best customers."
+- "When two customers have the same total, their order in the list changes from file to file."
+- "The export from our new shop system can't be read at all. It fails with a KeyError." An example is in examples/new-shop.csv.
+
+Find the causes and fix them. There may be more places where the code does not do what the README says, so compare them. Add a test for each bug you fix, and make sure all tests pass before you finish. Do not change the README or the example files.

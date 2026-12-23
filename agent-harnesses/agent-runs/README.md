@@ -13,10 +13,13 @@ The workflow for agent runs, agreed on 2026-12-23. Change this file when somethi
 
 ## 1. The model server
 
-- Tensor parallelism over both cards, INT8 KV cache, n-gram table in RAM. Options and speeds: `qwen4-35b-a3b/ninfer-all/`.
-- **Leave out `--no-prefix-reuse`.** The speed tests used it, but an agent sends its whole conversation again every turn.
-- Two windows of about 200,000 tokens should fit without drafting. With DFlash2 it is tight, with MTP they don't fit.
-- Expected per agent, calculated from shorter tests: 55 tokens/s written with a short context, 40 near 200,000 tokens.
+`qwen4.py` starts it with `fast_start.py` from `qwen4-35b-a3b/fast-start/`, which is ready 66 to 80 seconds after its start.
+
+- Tensor parallelism over both cards, INT8 KV cache, n-gram table in RAM, DFlash2 drafting, two requests at once with
+  180,224 tokens each. Without drafting, 200,704 tokens each fit, but writing code takes about twice as long.
+- Reusing prefixes stays on, because an agent sends its whole conversation again every turn.
+- OpenCode sends the model's earlier thinking back (`interleaved` in its settings), as Qwen4 expects.
+- Sampling as on the model card: temperature 1.0, top-p 0.95, top-k 20.
 - Everything runs inside the notebook. No tunnel, no public address, and no model server waiting for work: Kaggle's
   staff wrote that ["LLM endpoints" and hosting](https://www.kaggle.com/discussions/product-feedback/766456) may be stopped.
 
@@ -28,10 +31,34 @@ The workflow for agent runs, agreed on 2026-12-23. Change this file when somethi
   mistakes are part of what we want to see.
 - It cannot stop the model server or read the notebook's Kaggle tokens. Those run and live under root.
 - It can see that a model runs on the same machine, and it can call it.
-- Agents share about 10 GB of RAM and the 4 CPU threads with the server.
+- The server takes about 26 of the 30 GB of RAM, so the agents have about 4 GB together, and they share the 4 CPU threads
+  with it. If memory runs out, Linux ends a program of an agent first (`choom`). `memory.log` in each run shows the use.
 - **No Docker, Podman, runc or udocker on Kaggle.** Kaggle ended a run seconds after such a test, for unknown reasons.
 
 Install tools while the model loads. That takes about 75 seconds against 11 minutes, see [setup-time](../setup-time/).
+
+### Tasks and hidden checks
+
+A task is a folder in `tasks/`: `prompt.txt`, `files/`, which the agent gets, and `check.py`, which it never sees. After the
+agent has stopped, `hidden_check.py` runs the check as the agent's user. A task counts as solved if every part passes. The result goes
+into `run.json` and becomes the score on the trace page.
+
+| Task | What the agent has to do |
+|---|---|
+| `add-job-retries` | add retries with delays, priorities, statistics and a database migration to a small job queue |
+| `fix-sales-report` | find the causes of six complaints about a sales report, and further differences from its README |
+
+Both checks have 10 parts. None of them pass on the untouched files, and all pass on a solution written to test them.
+
+### Start a run
+
+```
+python3 build_notebook.py FOLDER --set medium --container 1 --fast-start fast_start.py add-job-retries fix-sales-report:2
+kaggle_run.py start FOLDER --accelerator NvidiaTeslaT4 --timeout 6300
+```
+
+Each task gets its own agent. `:2` means the second try of that task. The notebook also needs the output of `qwen4-p2-engines`,
+which the builder attaches.
 
 ### Hard stops
 
@@ -70,12 +97,13 @@ All of them are made and checked in `names.py`. Lowercase letters, numbers and d
 ## 3. Saving
 
 ```python
-run_job(run_name("qwen4-35b-q4ks", "opencode", "pyfix", 1), "jint3x", settings, tasks, start_server, opencode, 200704, began)
+run_job(run_name("qwen4-35b-q4ks", "opencode", "medium", 1), "jint3x", settings, tasks, start_server, opencode, 180224, began)
 ```
 
 - OpenCode writes one line per finished step, with its thinking. A command that a limit
   cut off is added as an `unfinished` line.
 - The notebook needs no key: Kaggle signs it in to the user's own account.
+- The logs of the server and its start go along with the traces.
 - One package per upload, however many traces there are, so uploads don't use up Kaggle's limit on calls.
 
 What is left when a run does not end well:

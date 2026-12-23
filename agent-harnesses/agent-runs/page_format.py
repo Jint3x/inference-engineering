@@ -35,6 +35,7 @@ def convert(path, settings, alone):
     lines = read_lines(path)
     ours = {line["type"]: line for line in lines if line["type"] in ("start", "end")}
     single = {**settings, **settings.get("result", {})} if alone and "task" in settings else {}
+    checked = settings.get("traces", {}).get(path.name, single)
 
     export = path.with_suffix(".export.json")
     session = json.loads(export.read_text()) if export.is_file() else None
@@ -73,7 +74,7 @@ def convert(path, settings, alone):
         "environment": {"folder": session["info"]["directory"] if session else None},
         "status": run_status,
         "stop_reason": reason,
-        "scores": scores(single),
+        "scores": scores(checked),
         "tokens": add_tokens(finished_steps, steps),
         "turns": len(finished_steps),
         "tags": [name["harness"], name["model"], name["tasks"], f"container-{name['container']}", f"agent-{name['agent']}"],

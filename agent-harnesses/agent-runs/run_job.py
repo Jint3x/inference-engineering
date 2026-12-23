@@ -6,11 +6,11 @@ The job ends as soon as all tasks are done. Otherwise three limits end it, each 
 3. SAVING_MINUTES later the process is killed, even if saving hangs. Give Kaggle's own limit a few minutes more:
    kaggle_run.py start FOLDER --timeout SECONDS, with SECONDS from `kaggle_timeout()`.
 """
-import os, subprocess, threading, time
+import os, signal, subprocess, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 from names import RUN, trace_name
-from run_agent import run_agent
+from run_agent import MODEL, check_task, run_agent
 from trace_store import TraceStore
 
 TASK_MINUTES = 60
@@ -22,14 +22,24 @@ def kaggle_timeout(notebook_minutes=NOTEBOOK_MINUTES):
     return round((notebook_minutes + SAVING_MINUTES + 3) * 60)
 
 
+def stop(server):
+    """End the server and everything it started. `start_server` gives it a process group of its own for that."""
+    server.terminate()
+    try:
+        server.wait(30)
+    except subprocess.TimeoutExpired:
+        os.killpg(server.pid, signal.SIGKILL) if os.getpgid(server.pid) == server.pid else server.kill()
+
+
 def version(binary):
     return subprocess.run([str(binary), "--version"], capture_output=True, text=True, check=True, timeout=60).stdout.strip()
 
 
 def run_job(run, owner, settings, tasks, start_server, opencode, context, began,
-            task_minutes=TASK_MINUTES, notebook_minutes=NOTEBOOK_MINUTES, upload_minutes=3):
-    """`tasks` is a list of {"name", "prompt", "files", "repeat"}, one per agent. `repeat` is 1, 2, 3 for repeats of the same
-    task, also across notebooks, and 1 if left out. `start_server` returns (process, address).
+            task_minutes=TASK_MINUTES, notebook_minutes=NOTEBOOK_MINUTES, upload_minutes=3, model=MODEL, sampling=None):
+    """`tasks` is a list of {"name", "prompt", "files", "check", "repeat"}, one per agent, see tasks.py. `repeat` is 1, 2, 3 for
+    repeats of the same task, also across notebooks, and 1 if left out. `start_server` returns (process, address) and may add
+    logs to the folder it is given. `model` and `sampling` go into OpenCode's settings.
     The trace page compares runs by experiment (the task set, unless `settings` names another), case, repeat and agent version.
     `began` is the time.time() at which the notebook started, so that starting the model counts too."""
     end = began + notebook_minutes * 60
@@ -46,26 +56,26 @@ def run_job(run, owner, settings, tasks, start_server, opencode, context, began,
     settings = {**settings, "experiment": experiment, "harness": f"opencode {version(opencode)}", "context": context, "task_minutes": task_minutes,
                 "notebook_minutes": notebook_minutes, "traces": dict(zip(names, traces))}
     with TraceStore(run, owner, settings, minutes=upload_minutes) as store:
-        server, address = start_server()
+        server, address = start_server(store.folder)
         store.settings["server_ready_after_seconds"] = round(time.time() - began)
         print(f"job: model ready after {store.settings['server_ready_after_seconds']} s", flush=True)
 
         def work(number, task):
             left = end - time.time()
             if left < 60:
-                return "no time left"
+                traces[number - 1]["result"] = "no time left"
+                return
             seconds = min(task_minutes * 60, left)
-            return run_agent(f"a{number}", opencode, address, task["prompt"], task["files"], store.folder / names[number - 1], seconds, context)
+            trace = traces[number - 1]
+            trace["result"] = run_agent(f"a{number}", opencode, address, task["prompt"], task["files"], store.folder / names[number - 1], seconds, context, model, sampling)
+            if task.get("check"):
+                trace.update(check_task(f"a{number}", task["check"]))
+            print(f"job: {names[number - 1]}: {trace['result']}, {trace.get('check', 'no check')}", flush=True)
 
         try:
             with ThreadPoolExecutor(len(tasks)) as pool:
                 jobs = [pool.submit(work, number, task) for number, task in enumerate(tasks, start=1)]
-            for name, trace, job in zip(names, traces, jobs):
-                trace["result"] = job.result()
-                print(f"job: {name}: {trace['result']}", flush=True)
+            for job in jobs:
+                job.result()
         finally:
-            server.terminate()  # nothing keeps running while the last upload goes out
-            try:
-                server.wait(30)
-            except Exception:
-                server.kill()
+            stop(server)  # nothing keeps running while the last upload goes out

@@ -21,10 +21,10 @@ def sha256(path):
 
 
 def pack(folder, target, settings):
-    """Copy the traces as they are now, up to the last complete line, and pack them with settings and checksums."""
+    """Copy the traces and logs as they are now, up to the last complete line, and pack them with settings and checksums."""
     with tempfile.TemporaryDirectory() as copy:
         copy = Path(copy)
-        for path in sorted(folder.glob("*.jsonl")):
+        for path in sorted(folder.iterdir()):
             data = path.read_bytes()
             (copy / path.name).write_bytes(data[:data.rfind(b"\n") + 1])
         (copy / SETTINGS).write_text(json.dumps(settings, indent=1) + "\n")
