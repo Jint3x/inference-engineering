@@ -1,0 +1,1 @@
+cd "$(dirname "$0")/../llama.cpp" && g++ -O2 -march=native -std=c++17 -I. -DGGML_USE_CPU_REPACK -Iggml/include -Iggml/src -Iggml/src/ggml-cpu -Iggml/src/ggml-cpu/arch/x86 ../tests/test_kernels.cpp -o ../tests/test_kernels build/ggml/src/libggml-cpu.a build/ggml/src/libggml-base.a -fopenmp -lpthread -ldl -Wl,--allow-multiple-definition && ../tests/test_kernels

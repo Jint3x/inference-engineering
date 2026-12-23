@@ -1,0 +1,1 @@
+B=../llama.cpp/build; S=../llama.cpp; cd "$(dirname "$0")"; g++ -O2 -w -std=c++17 -I$S/include -I$S/ggml/include same_bits.cpp -o same_bits $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -lpthread -ldl && ./same_bits ${1:-../models/Q4_K_M.gguf} text.txt ${2:-700}

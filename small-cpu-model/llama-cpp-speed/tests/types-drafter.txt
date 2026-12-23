@@ -1,0 +1,7 @@
+attn_v\.weight=q6_K
+attn_k\.weight=q6_K
+attn_q\.weight=q4_K
+attn_output\.weight=q4_K
+ffn_(down|gate|up)\.weight=q4_K
+fc\.weight=q6_K
+markov_w2\.weight=q4_K

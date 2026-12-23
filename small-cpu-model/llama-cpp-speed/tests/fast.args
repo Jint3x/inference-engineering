@@ -1,0 +1,1 @@
+-md ../models/ds-v40-fast.gguf --spec-type ngram-simple,draft-dspark --spec-ngram-simple-size-n 6 --spec-ngram-simple-size-m 10 --spec-draft-n-max 7 --spec-draft-p-min 0.45
