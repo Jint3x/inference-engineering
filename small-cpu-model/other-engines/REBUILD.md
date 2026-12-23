@@ -10,6 +10,9 @@ The two model files are too big for the repository. This page and the files next
 
 They were built once. Whether a second build gives the same checksums has not been tried.
 
+Copies of both are in the project's own storage, in the folder `models/` next to this page. The model is cut into 17 parts there, because
+the storage takes files up to about 500 MB. `cat ik-iq4ks.gguf.part-* > ik-iq4ks.gguf` puts them together.
+
 ## What goes in
 
 | Input | From | SHA-256 or size |

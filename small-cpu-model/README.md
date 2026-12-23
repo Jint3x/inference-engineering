@@ -42,3 +42,4 @@ MiniCPM5 was chosen on 2026-12-23 for further work, and CPU experiments moved fr
 - `llama-cpp-baselines/`: stock llama.cpp on the models above, with and without drafters
 - `avx2-kernels/`: faster Q4_0 and Q6_K kernels for CPUs that have AVX2 but not VNNI
 - `avx512-kernels/`: the same kernels for AVX-512 with VNNI, faster memory reads, and the three models side by side
+- `other-engines/`: MiniCPM5 on ik_llama.cpp with drafting, better attention and agent conversations, compared with OpenVINO and SGLang
