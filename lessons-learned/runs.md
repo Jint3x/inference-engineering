@@ -20,6 +20,7 @@ the project's shared folder, which is not on GitHub.
 | `qwen4-p2-worker` v8 | queued 15:23, ran 15:54 to 16:05 | same, without a `stop` line | failed at first like v7, fixed 5 minutes later in the same session. **Server ready after 66 and 68 seconds** | [results][fast] |
 | `20261223-1640_qwen4-35b-q4ks_opencode_medium_c1` | queued 16:11, ran 16:40 to 16:46 | first coding agent on Qwen4: one OpenCode agent, task `add-job-retries` | **solved, 10 of 10 hidden checks**, in about 4 minutes. 92 seconds of that were idle | project storage: `agent-traces/`, [lesson][a-first] |
 | `20261223-1723_qwen4-35b-q4ks_opencode_medium_c1` | queued about 16:55, ran 17:23 to 17:30 | two agents at once, `add-job-retries` and `fix-sales-report` | failed: memory was full and both agents were killed after two answers each. 0 of 10 on both, which says nothing about the model | project storage: `agent-traces/`, [lesson][a-first] |
+| `20261223-1804_qwen4-35b-q4ks_opencode_medium_c1` (notebook `agent-run-medium-c1` v3) | queued 17:43, ran 18:04 to 18:09 | the same two tasks again, with OpenCode's packages installed beforehand | **both agents finished.** `add-job-retries` 10 of 10 checks in 125 seconds, `fix-sales-report` 9 of 10 in 147. Together 147 tokens/s, at most 28.3 of 32.2 GB of memory | [results][agentruns2], [lesson][a-first] |
 
 ## CPU runs for the GPU work
 
@@ -34,7 +35,7 @@ the project's shared folder, which is not on GitHub.
 | `qwen4-p2-iq3xxs` v2 | same, with `gguf` installed | worked | [script][conv] |
 | `qwen4-fast-start-cpu` v1 | how fast files arrive from each source | worked. One reader is slow, 24 are fast. The disk writes 220 MB/s | [results][fast], [lesson][k-readers] |
 | `qwen4-fast-start-cpu` v5, v6 | load both files into memory | v5 worked. In v6 the attached Kaggle Model was missing without an error, because Kaggle was still processing it | [results][fast], [lesson][k-attach] |
-| `qwen4-fast-start-cpu` v7, v8 | the same from a private Kaggle Model | v7 waited 9 minutes for Kaggle to attach it. v8 had not begun after 80 minutes | [lesson][k-attach] |
+| `qwen4-fast-start-cpu` v7, v8 | the same from a private Kaggle Model | v7 waited 9 minutes for Kaggle to attach it. v8 had not begun after 80 minutes, and was still shown as running hours later. It can only be stopped on the website | [lesson][k-attach] |
 | `qwen4-fast-start-dataset` v1, v2 | the same from a private Kaggle Dataset | attached after 19 minutes the first time and 3 seconds the second | [lesson][k-attach] |
 
 ## Coding agents
@@ -88,6 +89,7 @@ names. Their results are in [small-cpu-model][small].
 [trial]: https://github.com/Jint3x/inference-engineering/blob/61364d7/agent-harnesses/kaggle-trial/README.md
 [check]: https://github.com/Jint3x/inference-engineering/blob/61364d7/agent-harnesses/container-check/README.md
 [agentruns]: https://github.com/Jint3x/inference-engineering/blob/61364d7/agent-harnesses/agent-runs/README.md
+[agentruns2]: https://github.com/Jint3x/inference-engineering/blob/7eacd5c/agent-harnesses/agent-runs/README.md
 [setup]: https://github.com/Jint3x/inference-engineering/blob/61364d7/agent-harnesses/setup-time/README.md
 [dock1]: https://github.com/Jint3x/inference-engineering/blob/4ec42ab/agent-harnesses/docker-trial/README.md
 [dock2]: https://github.com/Jint3x/inference-engineering/blob/6b2c04e/agent-harnesses/minicpm5-docker-c2/README.md
