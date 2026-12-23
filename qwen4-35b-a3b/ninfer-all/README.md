@@ -13,7 +13,7 @@ GSQ-RCO Q4_K_S.
 ## Results with Q4_K_S
 
 T4 x2, 2026-12-23, greedy, INT8 KV cache, Q8_0 n-gram table held in RAM, times measured at the client.
-Tokens/s, median of three runs.
+Tokens/s, median of three runs. Raw numbers: `results/2026-12-23-q4-three-repeats.json`.
 
 | Setup | Prefill 626 | 4,408 | 17,403 | 35,172 tokens | Decode code | prose | chat | GPU memory, MiB |
 |---|---|---|---|---|---|---|---|---|
@@ -57,14 +57,17 @@ First pass, one run each, no drafting:
   they probably found their rows in the file cache. Those runs can't be compared with each other.
 - One IQ2_S copy per card, table on disk: 57, 139 and 207 tokens/s in total for 1, 4 and 8 requests.
 
-Raw numbers: `results/`. Log of the first pass: `logs/worker-v4-first-pass.log`.
+Raw numbers: the other two files in `results/`. Logs: `logs/`.
 
-## IQ3_XXS (queued)
+## IQ3_XXS (not measured)
 
 `convert_gguf.py` converts GSQ-RCO IQ3_XXS for NInfer-all on a CPU notebook, and `attach_dflash2.py`
 adds the DFlash2 drafter. The
 [model card](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) reports 100.2% of the
 original model's benchmark average. We have not checked that ourselves.
+
+There are no speeds: the session read the model from Kaggle's attached folder at 20 MB/s, so no server
+started within 7 minutes. Q4_K_S was chosen before the next try. The setups are still in `run.py`.
 
 At 14.03 GB on the GPU (14.52 GB with the MTP layer) it should just fit one T4. The `iq3-copies-*`
 setups put one copy on each card, so nothing crosses between them. To save memory they keep the token

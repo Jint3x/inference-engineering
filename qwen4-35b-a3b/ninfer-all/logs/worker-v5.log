@@ -1,0 +1,213 @@
+[worker 0.2 min] start: 90 ninfer-all/run.py tensor-none tensor-mtp3 tensor-dflash6 layers-none layers-mtp3 tensor-parallel tensor-parallel-mtp3 layers-parallel --repeats 3
+$ which zstd || (apt-get update -qq; apt-get install -y -qq zstd) 2>&1 | tail -1 
+$ test -d /tmp/eng/ninfer || zstd -dc $(find /kaggle/input -name eng.tar.zst) | tar x -C /tmp; ls /tmp/eng/ninfer 
+[123 s] have Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer: 21.8 GB, 230 MB/s
+[431 s] have Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer: 22.5 GB, 73 MB/s
+[441 s] === tensor-none: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --tensor-parallel --max-context 40960 --spec none --n
+   prefill 512 {'prompt_tokens': 626, 'prefill_tok_s': 1374.4, 'ttft_s': 0.44}
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1474.05, 'ttft_s': 2.97}
+   prefill 16384 {'prompt_tokens': 17403, 'prefill_tok_s': 1422.88, 'ttft_s': 12.21}
+   prefill 32768 {'prompt_tokens': 35172, 'prefill_tok_s': 1370.9, 'ttft_s': 25.64}
+   decode code {'decode_tok_s': 69.9, 'generated': 512, 'draft_acceptance': None}
+   decode prose {'decode_tok_s': 69.7, 'generated': 512, 'draft_acceptance': None}
+   decode chat {'decode_tok_s': 69.71, 'generated': 512, 'draft_acceptance': None}
+   memory [12209, 11581] [12209, 11581] startup 231.6
+[867 s] === tensor-mtp3: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --tensor-parallel --max-context 40960 --spec mtp --dr
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1332.63, 'ttft_s': 3.28}
+   decode code {'decode_tok_s': 130.34, 'generated': 512, 'draft_acceptance': 0.839}
+   decode prose {'decode_tok_s': 78.9, 'generated': 512, 'draft_acceptance': 0.378}
+   decode chat {'decode_tok_s': 92.65, 'generated': 512, 'draft_acceptance': 0.51}
+   memory [12757, 11699] [12757, 11699] startup 245.3
+[1173 s] === tensor-dflash6: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --tensor-parallel --max-context 40960 --spec dfla
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1379.58, 'ttft_s': 3.17}
+   decode code {'decode_tok_s': 153.41, 'generated': 512, 'draft_acceptance': 0.659}
+   decode prose {'decode_tok_s': 73.55, 'generated': 512, 'draft_acceptance': 0.124}
+   decode chat {'decode_tok_s': 77.37, 'generated': 512, 'draft_acceptance': 0.142}
+   memory [12515, 11805] [12515, 11805] startup 226.2
+[1463 s] === layers-none: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --max-context 40960 --spec none --ngram-residency ra
+   prefill 512 {'prompt_tokens': 626, 'prefill_tok_s': 951.24, 'ttft_s': 0.63}
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1128.13, 'ttft_s': 3.88}
+   prefill 16384 {'prompt_tokens': 17403, 'prefill_tok_s': 1402.1, 'ttft_s': 12.41}
+   prefill 32768 {'prompt_tokens': 35172, 'prefill_tok_s': 1487.62, 'ttft_s': 23.63}
+   decode code {'decode_tok_s': 56.69, 'generated': 512, 'draft_acceptance': None}
+   decode prose {'decode_tok_s': 56.87, 'generated': 512, 'draft_acceptance': None}
+   decode chat {'decode_tok_s': 56.9, 'generated': 512, 'draft_acceptance': None}
+   memory [11409, 11481] [11409, 11481] startup 226.3
+[1897 s] === layers-mtp3: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --max-context 40960 --spec mtp --draft-tokens 3 --dr
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1008.28, 'ttft_s': 4.31}
+   decode code {'decode_tok_s': 110.69, 'generated': 512, 'draft_acceptance': 0.828}
+   decode prose {'decode_tok_s': 69.46, 'generated': 512, 'draft_acceptance': 0.406}
+   decode chat {'decode_tok_s': 80.51, 'generated': 512, 'draft_acceptance': 0.518}
+   memory [11485, 12033] [11487, 12033] startup 227.2
+[2196 s] === tensor-parallel: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --tensor-parallel --max-context 8192 --max-concu
+   parallel 1 {'total_tok_s': 67.56, 'per_request_tok_s': 68.9, 'ttft_s': 0.12}
+   parallel 4 {'total_tok_s': 151.99, 'per_request_tok_s': 39.42, 'ttft_s': 0.34}
+   parallel 8 {'total_tok_s': 196.55, 'per_request_tok_s': 25.7, 'ttft_s': 0.62}
+   memory [12855, 12217] [12855, 12217] startup 227.3
+[2457 s] === tensor-parallel-mtp3: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --tensor-parallel --max-context 8192 --max-
+   parallel 1 {'total_tok_s': 123.15, 'per_request_tok_s': 127.92, 'ttft_s': 0.12}
+   parallel 4 {'total_tok_s': 163.09, 'per_request_tok_s': 45.13, 'ttft_s': 0.36}
+   parallel 8 {'total_tok_s': 188.72, 'per_request_tok_s': 24.75, 'ttft_s': 0.68}
+   memory [13465, 12347] [13465, 12347] startup 234.3
+[2722 s] === layers-parallel: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --devices 0,1 --max-context 8192 --max-concurrency 8 --spec no
+   parallel 1 {'total_tok_s': 55.63, 'per_request_tok_s': 56.77, 'ttft_s': 0.16}
+   parallel 4 {'total_tok_s': 128.87, 'per_request_tok_s': 33.43, 'ttft_s': 0.41}
+   parallel 8 {'total_tok_s': 164.64, 'per_request_tok_s': 21.55, 'ttft_s': 0.77}
+   memory [11171, 11545] [11171, 11545] startup 147.2
+$ grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-tensor-none.txt | cut -c1-300 | head -12 
+2026-12-23 11:50:03.382  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 11:53:48.846  INFO  engine | tensor-parallel exchange, 2 ranks, measured at startup: peer-write words to 32 KiB (14.1 us), peer-write whole to 68 KiB (22.4 us), peer-write scatter to 112 KiB (31.0 us), peer-write scatter-flags to 288 KiB (66.1 us), peer-write scatter to 16 MiB (2661.3 us)
+2026-12-23 11:53:50.812  INFO  engine | Qwen4-35B-A3B: 1 stage(s), prompt chunks of 2048 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table in RAM (20752 MiB), state 575 MiB, snapshots 62 MiB, workspace 1556 MiB, expert cache 0 MiB, CUDA Graphs 12 MiB
+$ grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-tensor-mtp3.txt | cut -c1-300 | head -12 
+2026-12-23 11:57:07.862  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 12:01:08.469  INFO  engine | tensor-parallel exchange, 2 ranks, measured at startup: peer-write words to 32 KiB (13.4 us), peer-write whole to 60 KiB (20.9 us), peer-write scatter to 88 KiB (27.0 us), peer-write scatter-flags to 304 KiB (69.3 us), peer-write scatter to 16 MiB (2658.5 us);
+2026-12-23 12:01:10.741  INFO  engine | Qwen4-35B-A3B: 1 stage(s), prompt chunks of 2048 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table in RAM (20752 MiB), state 621 MiB, snapshots 62 MiB, workspace 1598 MiB, expert cache 0 MiB, CUDA Graphs 62 MiB
+2026-12-23 12:01:10.741  INFO  engine | Qwen4-35B-A3B: MTP speculative decoding, 3 drafts a round, through the proposal head
+2026-12-23 12:01:10.741  INFO  engine | Qwen4-35B-A3B drafts with its MTP block only; n-gram copy proposals (--ngram-draft-tokens) are not available for it
+$ grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-tensor-dflash6.txt | cut -c1-300 | head -12 
+2026-12-23 12:02:14.053  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 12:05:55.018  INFO  engine | tensor-parallel exchange, 2 ranks, measured at startup: peer-write words to 14 KiB (12.8 us), peer-write whole to 20 KiB (13.1 us), peer-write words to 32 KiB (13.7 us), peer-write whole to 84 KiB (26.4 us), peer-write scatter-flags to 304 KiB (69.2 us), peer-
+2026-12-23 12:05:57.497  INFO  engine | Qwen4-35B-A3B: 1 stage(s), prompt chunks of 2048 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table in RAM (20752 MiB), state 585 MiB, snapshots 72 MiB, workspace 1602 MiB, expert cache 0 MiB, CUDA Graphs 106 MiB
+2026-12-23 12:05:57.497  INFO  engine | Qwen4-35B-A3B: DFlash2 speculative decoding, 6 drafts a round
+2026-12-23 12:05:57.497  INFO  engine | Qwen4-35B-A3B drafts with its DFlash2 drafter only; n-gram copy proposals (--ngram-draft-tokens) are not available for it
+$ grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-layers-none.txt | cut -c1-300 | head -12 
+2026-12-23 12:07:03.758  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 12:10:47.057  INFO  engine | Qwen4-35B-A3B: 2 stage(s), prompt chunks of 4096 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table in RAM (20752 MiB), state 524 MiB, snapshots 62 MiB, workspace 2576 MiB, expert cache 0 MiB, CUDA Graphs 6 MiB
+$ grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-layers-mtp3.txt | cut -c1-300 | head -12 
+2026-12-23 12:14:17.682  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 12:18:01.840  INFO  engine | Qwen4-35B-A3B: 2 stage(s), prompt chunks of 4096 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table in RAM (20752 MiB), state 573 MiB, snapshots 62 MiB, workspace 2628 MiB, expert cache 0 MiB, CUDA Graphs 32 MiB
+2026-12-23 12:18:01.840  INFO  engine | Qwen4-35B-A3B: MTP speculative decoding, 3 drafts a round, through the proposal head
+2026-12-23 12:18:01.840  INFO  engine | Qwen4-35B-A3B drafts with its MTP block only; n-gram copy proposals (--ngram-draft-tokens) are not available for it
+$ grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-tensor-parallel.txt | cut -c1-300 | head -12 
+2026-12-23 12:19:16.640  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 12:22:58.604  INFO  engine | tensor-parallel exchange, 2 ranks, measured at startup: peer-write words to 32 KiB (13.7 us), peer-write whole to 64 KiB (21.4 us), peer-write scatter to 84 KiB (26.2 us), peer-write scatter-flags to 304 KiB (69.1 us), peer-write scatter to 16 MiB (2659.7 us);
+2026-12-23 12:23:00.969  INFO  engine | Qwen4-35B-A3B: 1 stage(s), prompt chunks of 2048 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table in RAM (20752 MiB), state 1316 MiB, snapshots 496 MiB, workspace 1556 MiB, expert cache 0 MiB, CUDA Graphs 12 MiB
+$ grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-tensor-parallel-mtp3.txt | cut -c1-300 | head -12 
+2026-12-23 12:23:37.563  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 12:27:26.264  INFO  engine | tensor-parallel exchange, 2 ranks, measured at startup: peer-write words to 30 KiB (14.1 us), peer-write whole to 62 KiB (21.0 us), peer-write scatter to 96 KiB (28.3 us), peer-write scatter-flags to 288 KiB (66.2 us), peer-write scatter to 16 MiB (2663.0 us);
+2026-12-23 12:27:29.026  INFO  engine | Qwen4-35B-A3B: 1 stage(s), prompt chunks of 2048 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table in RAM (20752 MiB), state 1390 MiB, snapshots 496 MiB, workspace 1627 MiB, expert cache 0 MiB, CUDA Graphs 62 MiB
+2026-12-23 12:27:29.026  INFO  engine | Qwen4-35B-A3B: MTP speculative decoding, 3 drafts a round, through the proposal head
+2026-12-23 12:27:29.026  INFO  engine | Qwen4-35B-A3B drafts with its MTP block only; n-gram copy proposals (--ngram-draft-tokens) are not available for it
+$ grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-layers-parallel.txt | cut -c1-300 | head -12 
+2026-12-23 12:28:02.947  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 12:30:27.978  INFO  engine | Qwen4-35B-A3B: 2 stage(s), prompt chunks of 1024 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table in RAM (20752 MiB), state 1234 MiB, snapshots 494 MiB, workspace 1226 MiB, expert cache 0 MiB, CUDA Graphs 6 MiB
+[2909 s] finished
+[worker 48.7 min] end: 90 ninfer-all/run.py tensor-none tensor-mtp3 tensor-dflash6 layers-none layers-mtp3 tensor-parallel tensor-parallel-mtp3 layers-parallel --repeats 3 -> 0
+$ du -sh /tmp /dev/shm; free -g 
+44G	/tmp
+0	/dev/shm
+               total        used        free      shared  buff/cache   available
+Mem:              31           1          23           0           7          30
+Swap:              0           0           0 
+[worker 48.7 min] start: 15 ninfer-all/attach_dflash2.py
+{"stage": "base", "bytes": 1786230465, "total": 15716771009}
+{"stage": "base", "bytes": 3611301569, "total": 15716771009}
+{"stage": "base", "bytes": 5376865985, "total": 15716771009}
+{"stage": "base", "bytes": 7309543105, "total": 15716771009}
+{"stage": "base", "bytes": 7791761089, "total": 15716771009}
+{"stage": "base", "bytes": 8158635713, "total": 15716771009}
+{"stage": "base", "bytes": 8683980481, "total": 15716771009}
+{"stage": "base", "bytes": 9078118081, "total": 15716771009}
+{"stage": "base", "bytes": 9441060545, "total": 15716771009}
+{"stage": "base", "bytes": 9804003009, "total": 15716771009}
+{"stage": "base", "bytes": 10169042625, "total": 15716771009}
+{"stage": "base", "bytes": 10720863937, "total": 15716771009}
+{"stage": "base", "bytes": 11173983937, "total": 15716771009}
+{"stage": "base", "bytes": 11526313665, "total": 15716771009}
+{"stage": "base", "bytes": 11872605889, "total": 15716771009}
+{"stage": "base", "bytes": 12446185153, "total": 15716771009}
+{"stage": "base", "bytes": 12811224769, "total": 15716771009}
+{"stage": "base", "bytes": 13245077185, "total": 15716771009}
+{"stage": "base", "bytes": 14415423169, "total": 15716771009}
+{"stage": "base", "bytes": 14832600769, "total": 15716771009}
+{"stage": "base", "bytes": 15084234945, "total": 15716771009}
+{"stage": "base", "bytes": 15358326593, "total": 15716771009}
+{"stage": "base", "bytes": 15716230337, "total": 15716771009}
+[worker 63.7 min] end: 15 ninfer-all/attach_dflash2.py -> timeout
+$ du -sh /tmp /dev/shm; free -g 
+60G	/tmp
+0	/dev/shm
+               total        used        free      shared  buff/cache   available
+Mem:              31           1           2           0          28          30
+Swap:              0           0           0 
+[worker 63.7 min] start: 60 ninfer-all/run.py iq3-copies-none iq3-copies-mtp3 iq3-copies-dflash6 iq3-copies-parallel iq3-copies-parallel-mtp3 --repeats 3
+$ which zstd || (apt-get update -qq; apt-get install -y -qq zstd) 2>&1 | tail -1 
+/usr/bin/zstd
+$ test -d /tmp/eng/ninfer || zstd -dc $(find /kaggle/input -name eng.tar.zst) | tar x -C /tmp; ls /tmp/eng/ninfer 
+[4 s] have Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer: 21.8 GB, 32332 MB/s
+[4 s] === iq3-copies-none: /tmp/eng/ninfer/ninfer-serve /kaggle/input/qwen4-p2-iq3xxs/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec none --
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+    raise RuntimeError("server did not start in time")
+RuntimeError: server did not start in time
+iB | 18.2 MiB/s | ETA 10m 20.3s
+[425 s] === iq3-copies-none: /tmp/eng/ninfer/ninfer-serve /kaggle/input/qwen4-p2-iq3xxs/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec none 
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+    raise RuntimeError("server did not start in time")
+RuntimeError: server did not start in time
+GiB | 20.3 MiB/s | ETA 9m 0.2s
+[846 s] === iq3-copies-none: /tmp/eng/ninfer/ninfer-serve /kaggle/input/qwen4-p2-iq3xxs/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec none 
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+    raise RuntimeError("server did not start in time")
+RuntimeError: server did not start in time
+ GiB | 19.9 MiB/s | ETA 9m 16.0s
+[1266 s] === iq3-copies-mtp3: /tmp/eng/ninfer/ninfer-serve /kaggle/input/qwen4-p2-iq3xxs/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec mtp 
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+    raise RuntimeError("server did not start in time")
+RuntimeError: server did not start in time
+iB | 23.3 MiB/s | ETA 7m 49.9s
+[1687 s] === iq3-copies-mtp3: /tmp/eng/ninfer/ninfer-serve /kaggle/input/qwen4-p2-iq3xxs/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec mtp 
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+    raise RuntimeError("server did not start in time")
+RuntimeError: server did not start in time
+GiB | 20.9 MiB/s | ETA 8m 54.2s
+[2108 s] === iq3-copies-mtp3: /tmp/eng/ninfer/ninfer-serve /kaggle/input/qwen4-p2-iq3xxs/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec mtp 
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+    raise RuntimeError("server did not start in time")
+RuntimeError: server did not start in time
+GiB | 20.9 MiB/s | ETA 9m 6.4s
+[2529 s] === iq3-copies-dflash6: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-DFlash2-q4_0-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec dflash
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+    raise RuntimeError(f"server exited with {self.process.returncode}")
+RuntimeError: server exited with 1
+2026-12-23 13:28:19.175  INFO  build 2026-12-23.1+5886daa (nvcc 13.4.92, 75 80 86 89 120a)
+2026-12-23 13:28:19.176  INFO  starting engine
+2026-12-23 13:28:19.267  DEBUG initializing CUDA
+2026-12-23 13:28:19.400  DEBUG CUDA initialized | 134 ms
+2026-12-23 13:28:19.406  ERROR startup failed | starting engine | 230 ms
+2026-12-23 13:28:19.407  ERROR --draft-min-p requires Qwen3.8-Flash-Next or dense Qwen4 drafts or a DSpine drafter of Gemma 4, Flint, DeepSeek-V4.1 or Inkling 2
+[2531 s] === iq3-copies-dflash6: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-DFlash2-q4_0-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec dflash
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+    raise RuntimeError(f"server exited with {self.process.returncode}")
+RuntimeError: server exited with 1
+2026-12-23 13:28:21.146  INFO  build 2026-12-23.1+5886daa (nvcc 13.4.92, 75 80 86 89 120a)
+2026-12-23 13:28:21.147  INFO  starting engine
+2026-12-23 13:28:21.147  DEBUG initializing CUDA
+2026-12-23 13:28:21.325  DEBUG CUDA initialized | 178 ms
+2026-12-23 13:28:21.326  ERROR startup failed | starting engine | 179 ms
+2026-12-23 13:28:21.326  ERROR --draft-min-p requires Qwen3.8-Flash-Next or dense Qwen4 drafts or a DSpine drafter of Gemma 4, Flint, DeepSeek-V4.1 or Inkling 2
+[2532 s] === iq3-copies-dflash6: /tmp/eng/ninfer/ninfer-serve /tmp/models/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-DFlash2-q4_0-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --max-context 8192 --spec dflash
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+    raise RuntimeError(f"server exited with {self.process.returncode}")
+RuntimeError: server exited with 1
+2026-12-23 13:28:22.172  INFO  build 2026-12-23.1+5886daa (nvcc 13.4.92, 75 80 86 89 120a)
+2026-12-23 13:28:22.173  INFO  starting engine
+2026-12-23 13:28:22.173  DEBUG initializing CUDA
+2026-12-23 13:28:22.345  DEBUG CUDA initialized | 172 ms
+2026-12-23 13:28:22.345  ERROR startup failed | starting engine | 172 ms
+2026-12-23 13:28:22.346  ERROR --draft-min-p requires Qwen3.8-Flash-Next or dense Qwen4 drafts or a DSpine drafter of Gemma 4, Flint, DeepSeek-V4.1 or Inkling 2
+[2533 s] === iq3-copies-parallel: /tmp/eng/ninfer/ninfer-serve /kaggle/input/qwen4-p2-iq3xxs/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --spec none --embedding-re
+    entry["startup_s"] = server.wait(startup)
+                         ~~~~~~~~~~~^^^^^^^^^
+    raise RuntimeError("server did not start in time")
+RuntimeError: server did not start in time
+ GiB | 21.5 MiB/s | ETA 8m 20.3s
+[2954 s] === iq3-copies-parallel: /tmp/eng/ninfer/ninfer-serve /kaggle/input/qwen4-p2-iq3xxs/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer --ngram-table /tmp/models/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer --kv-dtype int8 --no-prefix-reuse --port 8080 --model-id m --log-level debug --copies 0;1 --spec none --embedding-re

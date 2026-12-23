@@ -28,9 +28,27 @@ these estimates:
 - Every request gets a window of the same size, reserved when the server starts. NInfer-all can share one
   pool between requests (`--kv-page-budget`) only on a single GPU, according to its documentation.
 
-## Check
+The window sizes are calculated, not tested. Two windows of 200,000 tokens should fit without drafting.
+With DFlash2 they are just at the limit; `--prefill-chunk 1024` should free the missing memory.
 
-`run.py` starts the server with two windows of 200,704 tokens, without drafting and with DFlash2 and MTP.
-If a setup does not fit, it reads prompts in smaller steps, which needs less working memory. Then two
-agents work at the same time: each reads part of Python's own library, writes a module, and rewrites it
-in a second turn. It also sends requests that go past a small window. No results yet.
+## Expected speed with two agents
+
+Measured with the tensor split and no drafting, short prompts: one request 68.9 tokens/s, four 39.4 each,
+eight 25.7 each. The time per round grows almost evenly with the number of requests (14.5, 25.4 and
+38.9 ms), which gives about 18 ms, or 55 tokens/s each, for two.
+
+One request slowed from 71 to 67 tokens/s between 626 and 35,172 tokens of context (median of three, over
+the 8 tokens written after each prompt). Carrying that on gives:
+
+| Context already read | Each of 2 agents, no drafting | With DFlash2 |
+|---|---|---|
+| short | 55 tokens/s | 55 (text) to 100 (code) |
+| 32,000 tokens | 50 | 50 to 90 |
+| 100,000 tokens | 45 | 45 to 80 |
+| 200,000 tokens | 40 | 40 to 70 |
+
+- DFlash2 was only measured with one request, so its column is the roughest guess.
+- Prompts are read at about 1,400 tokens/s in total, measured up to 35,172 tokens.
+- The server needs about 11 minutes: 7 to download the files and 4 to load them.
+- An agent that reads 150,000 tokens and writes 50,000 needs about 20 minutes, plus the time its tools take.
+  This assumes that a new turn reads only the new text (prefix reuse), which these tests had switched off.

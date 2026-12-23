@@ -6,6 +6,7 @@ the session runs are picked up within half a minute, so an experiment can be fix
 without queueing again.
 
 - Only add lines at the end of `queue.txt`. The worker counts lines, so changing old ones has no effect.
+- Empty `queue.txt` before starting a new session: a new worker runs every line in it.
 - Each experiment gets its own output folder and its own time limit.
 - The session ends at a `stop` line, after 12 minutes with nothing to do, or after 6 hours.
 
