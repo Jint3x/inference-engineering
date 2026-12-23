@@ -27,8 +27,14 @@ from scan import rules_matched
 OWNER = "jint3x"
 FOLDER = Path("/mnt/project-files/agent-traces")
 PAGE = os.environ.get("TRACE_PAGE", "")  # OWNER/SPACE. The page is private, so its name is not in this public repository.
-PAGE_FORMAT = "3b228ae939f8413e"  # fingerprint of the format in the page's README that page_format.py was written for
-PAGE_TOOLS = ["traces.py", "inspect_logs.py", "index.html", "README.md"]
+PAGE_INDEX = "data/index.json"
+# Fingerprints of the page's files that these scripts were checked against. The two scripts run next to the login for the page,
+# so read what changed before entering a new one. For the README, only the description of the trace format counts.
+PAGE_KNOWN = {
+    "README.md": "6dc1f582f9148494",
+    "traces.py": "a2c2b8f78654f8b8",
+    "signals.py": "da915c811fa2bbfb",
+}
 
 
 def connect():
@@ -129,14 +135,38 @@ def scan(runs):
         raise SystemExit("\n".join(f"{page_id}: matched {', '.join(rules)}." for page_id, rules in found.items()) + "\nNothing was sent.")
 
 
-def require_known_format(readme):
-    """The page may change at any time. Stop before sending if its README no longer describes the format we convert to."""
-    _, heading, section = readme.partition("\n## Trace file\n")
-    section = section.partition("\n## ")[0]
-    now = hashlib.sha256(" ".join(section.split()).encode()).hexdigest()[:16]
-    if not heading or now != PAGE_FORMAT:
-        raise SystemExit(f"The page's README describes a different trace format than the one page_format.py was written for. Nothing was sent.\n"
-                         f"Compare the two, change page_format.py if needed, then set PAGE_FORMAT to {now!r}.")
+def require_known_page(tools):
+    """The page may change at any time. Stop before running its script or sending anything if a file is not the one we checked."""
+    changed = []
+    for name, known in PAGE_KNOWN.items():
+        text = (tools / name).read_text() if (tools / name).is_file() else ""
+        if name == "README.md":
+            text = " ".join(f"\n{text}".partition("\n## Trace file\n")[2].partition("\n## ")[0].split())
+        if (now := hashlib.sha256(text.encode()).hexdigest()[:16]) != known:
+            changed.append(f"  {name}: {now!r}")
+    if changed:
+        raise SystemExit("The page has changed since these scripts were checked against it. Nothing was sent.\nRead what changed, "
+                         "adapt page_format.py if needed, then enter the new fingerprints in PAGE_KNOWN:\n" + "\n".join(changed))
+
+
+def number_repeats(runs, page):
+    """Count runs of the same case with the same agent and model across the whole page. A run that is there keeps its number."""
+    index = json.loads((page / PAGE_INDEX).read_text()) if (page / PAGE_INDEX).is_file() else []
+    given = {entry["id"]: entry["repeat"] for entry in index}
+
+    def group(run, model):
+        return run["experiment"], run["case"], run["agent"]["name"], run["agent"].get("version"), model
+
+    earlier = {}
+    for entry in index:
+        earlier.setdefault(group(entry, entry["model"]), []).append(entry["repeat"] or 0)
+    for run in runs:
+        if run["id"] in given:
+            run["repeat"] = given[run["id"]]
+        else:
+            numbers = earlier.setdefault(group(run, run["model"]["name"]), [])
+            run["repeat"] = max([len(numbers), *numbers]) + 1
+            numbers.append(run["repeat"])
 
 
 def publish(folder):
@@ -144,9 +174,10 @@ def publish(folder):
     scan(runs)
     with tempfile.TemporaryDirectory() as work:
         tools, converted = Path(work) / "trace-page", Path(work) / "runs"
+        download_page(tools, *PAGE_KNOWN, PAGE_INDEX)  # always the page's present script. Only runs are sent, never these files
+        require_known_page(tools)
+        number_repeats(runs, tools)
         write_runs(runs, converted)
-        download_page(tools, *PAGE_TOOLS)  # always the page's present script. Only runs are sent, never these files
-        require_known_format((tools / "README.md").read_text())
         sent = subprocess.run([sys.executable, "traces.py", "publish", str(converted), "--space", PAGE], cwd=tools, env=page_environment(), capture_output=True)
         if sent.returncode:  # its messages may quote a trace, so they are not shown
             raise SystemExit("The page's own script refused the traces or could not send them.")
@@ -159,7 +190,7 @@ def runs_in(folder):
     found = {}
 
     def look(value):
-        if isinstance(value, dict) and "id" in value and "steps" in value:
+        if isinstance(value, dict) and "id" in value and isinstance(value.get("steps"), list):  # the page's list has a number there
             found[value["id"]] = value
         elif isinstance(value, (dict, list)):
             for item in value.values() if isinstance(value, dict) else value:
@@ -176,7 +207,8 @@ def check(folder):
     with tempfile.TemporaryDirectory() as page:
         download_page(page, "data/*")
         shown = runs_in(Path(page))
-    runs = convert_run(folder)
+        runs = convert_run(folder)
+        number_repeats(runs, Path(page))
     for run in runs:
         on_page = shown.get(run["id"])
         if on_page is None:

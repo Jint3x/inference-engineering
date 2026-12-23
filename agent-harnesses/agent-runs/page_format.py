@@ -64,7 +64,7 @@ def convert(path, settings, alone):
         "title": name["task"],
         "experiment": name["tasks"],
         "case": name["task"],
-        "repeat": int(name["attempt"]),
+        "repeat": int(name["attempt"]),  # `traces.py publish` goes on counting from the runs on the page instead
         "agent": {"name": name["harness"], "version": settings.get("harness", "").removeprefix(name["harness"]).strip() or None},
         "model": {"name": name["model"], "settings": model_settings(settings)},
         "started_at": utc(int(started)),
@@ -141,6 +141,9 @@ def add_part(part, role, steps, finished):
         steps.append({"type": "model_error", "text": as_text(part["error"]), "attempts": part["attempt"]})
     elif kind == "step-finish":
         finished.append(part)
+        if steps and steps[-1].get("role") != "user":  # how full the model's memory was after this request
+            tokens = part["tokens"]
+            steps[-1]["context_tokens"] = tokens["input"] + tokens["cache"]["read"] + tokens["cache"]["write"] + tokens["output"] + tokens["reasoning"]
     elif kind not in NOT_SHOWN:
         raise ValueError(f"unknown part {kind!r}: decide in page_format.py how the page should show it")
 

@@ -101,8 +101,9 @@ export TRACE_PAGE=OWNER/SPACE      # its name is in the project's notes, because
 
 Add `--delete` to delete Kaggle's copy at the end, after the checks described below. The raw traces always stay in project storage.
 
-The page can change at any time. `publish` and `move` therefore use its present script and README every time, and never send those files
-back. If the README describes another trace format than the one `page_format.py` was written for, nothing is sent.
+The page can change at any time. `publish` and `move` therefore load its present scripts and README every time, and never send those files
+back. If the scripts or the description of the trace format are not the ones we checked (`PAGE_KNOWN` in `traces.py`), nothing is run or
+sent. Read what changed before entering the new fingerprints, because the page's scripts run next to its login.
 
 The steps on their own, for example when Kaggle and the page can only be reached from different machines that share the folder:
 
@@ -126,7 +127,8 @@ $PY traces.py delete RUN           # cannot be undone
 | Page | From |
 |---|---|
 | title, case | task |
-| experiment, repeat | task set, try |
+| experiment | task set |
+| repeat | the next number for this experiment, case, agent with its version, and model, counted over the whole page. The try in the name is not used |
 | tags | harness, model, task set, container, agent |
 | status completed | the agent ended by itself, whether or not it solved the task |
 | status limit | stopped at the time limit |
@@ -140,13 +142,15 @@ $PY traces.py delete RUN           # cannot be undone
 | settings | model file, context, sampling, drafting and engine from `run.json` |
 | folder | only if there is an `opencode export` |
 | time of a step | as OpenCode recorded it |
+| context_tokens | on the last step of each request: how full the model's memory was |
 | notes | the run's name and the checksum of the raw trace |
 
 - The same id replaces the run on the page. Removed runs stay in the Space's history, so nothing secret may go up.
   `scan.py` looks for keys, email addresses, phone numbers, home folders, private hosts and the owner's real name. It misses
   encoded text and keys without a known shape. Harmless text can match too: that run then waits for the user's decision.
-- The page's format is in the Space's own README. `page_format.py` was compared with it on 2026-12-23, and
-  `PAGE_FORMAT` in `traces.py` is the fingerprint of that version.
+- The page's format is in the Space's own README. `page_format.py` and the page's scripts were last checked on 2026-12-23 at 15:08 UTC.
+- The five runs sent before that have no `context_tokens`, and all are repeat 1. They stay as they are, so `check` reports them as different.
+- To compare agent versions, `run.json` needs `harness`, for example `opencode 1.19.6`.
 - Tool outputs over 100,000 characters are cut, and the page then says how long they were. The raw trace keeps all of it.
 - A command that ends with an exit code other than 0 does not count as a failed tool call. Its exit code is shown.
 

@@ -61,6 +61,7 @@ def test_format(folder):
     assert limit["id"] == f"{RUN}_limit_a1_t1" and limit["steps"][0]["text"] == "Fix it" and limit["duration_s"] == 61
     assert limit["steps"][1]["error"] == "File not found" and "cut off" in limit["steps"][2]["error"]
     assert limit["tokens"] == {"input": 10, "output": 3, "cache_read": 7, "cache_write": 0, "reasoning": 1}  # with cache, with reasoning
+    assert limit["steps"][1]["context_tokens"] == 13 and "context_tokens" not in limit["steps"][2]
     assert limit["title"] == "limit" and limit["stop_reason"] == "Time limit reached" and limit["ended_at"] == "2026-12-24T08:14:21Z"
     long = page_format.tool_step(tool("completed", output="x" * 100_001, time={"start": 1798100000500, "end": 1798100002000}))
     assert len(long["output"]) == 100_000 and long["output_full_chars"] == 100_001
@@ -89,8 +90,21 @@ def test_scan():
         assert scan.rules_matched({"text": text.replace("~", "")}, "Jane Doe") == [], text
 
 
+def test_repeats(page):
+    """Repeats go on counting from the page, and a run that is there keeps its number."""
+    def run(page_id, **changes):
+        return {"id": page_id, "experiment": "pyfix", "case": "a", "agent": {"name": "opencode", "version": "1"}, "model": {"name": "m"}, "repeat": 1, **changes}
+
+    (page / "data").mkdir(parents=True)
+    on_page = [{**run("one"), "model": "m"}, {**run("two"), "model": "m"}, {**run("other", repeat=7), "model": "n"}]
+    (page / traces.PAGE_INDEX).write_text(json.dumps(on_page))
+    runs = [run("two"), run("new"), run("newer"), run("another", case="b"), run("updated", agent={"name": "opencode", "version": "2"})]
+    traces.number_repeats(runs, page)
+    assert [item["repeat"] for item in runs] == [1, 3, 4, 1, 1]
+
+
 PAGE_README = ["# Page"]
-real_format = traces.require_known_format
+real_check = traces.require_known_page
 
 
 def page_stand_in(page):
@@ -99,6 +113,9 @@ def page_stand_in(page):
         (Path(target) / "README.md").write_text(PAGE_README[-1])
         if page.exists():
             shutil.copytree(page, target, dirs_exist_ok=True)
+            entries = [json.loads(path.read_text()) for path in page.glob("*.json")]
+            (Path(target) / "data").mkdir()
+            (Path(target) / traces.PAGE_INDEX).write_text(json.dumps([{**entry, "steps": 0, "model": entry["model"]["name"]} for entry in entries]))
     return download_page
 
 
@@ -135,11 +152,11 @@ def test_move(folder, page):
     assert "ValueError" in said and "IGNORE" not in said and not sent, said
     raw.write_text(good)
 
-    traces.require_known_format = real_format
+    traces.require_known_page = real_check
     PAGE_README.append("# Page\n\n## Trace file\n\nA new format.\n")
     said = move()
-    assert "different trace format" in said and "Nothing was sent" in said and not sent, said
-    traces.require_known_format = lambda readme: None
+    assert "page has changed" in said and "README.md" in said and "Nothing was sent" in said and not sent, said
+    traces.require_known_page = lambda tools: None
     assert "match the raw files" in move() and len(sent) == 1 and not Kaggle.deleted
     traces.connect = Kaggle
     traces.download = lambda api, run, target: ({"state": "finished"}, traces.read_checksums(folder))
@@ -163,7 +180,7 @@ def test_delete(folder, page):
     sums = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in folder.iterdir()}
     settings = {"state": "running"}
     traces.download = lambda api, run, target: (settings, sums)
-    traces.download_page = lambda target, *patterns: shutil.copytree(page, target, dirs_exist_ok=True)
+    traces.download_page = page_stand_in(page)
     assert "never reported its end" in refuses(traces.delete, Kaggle(), folder)
     settings["state"] = "finished"
 
@@ -201,6 +218,7 @@ with tempfile.TemporaryDirectory() as work:
         (run_folder / name).write_text("\n".join(lines))
     test_format(run_folder)
     test_scan()
+    test_repeats(Path(work) / "index")
     traces.download_page = page_stand_in(Path(work) / "sent")
     test_move(run_folder, Path(work) / "sent")
     test_delete(run_folder, Path(work) / "page")
