@@ -34,6 +34,7 @@ MODEL = "WaveCut/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-NInfer-all/resolve/main/Qwen4-35B-
 TABLE = "WaveCut/Qwen4-35B-A3B-ngram-table-NInfer-all/resolve/main/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer"
 DEFAULT_OPTIONS = ("--devices 0,1 --tensor-parallel --kv-dtype int8 --spec none "
                    "--max-context 200704 --max-concurrency 2 --host-cache-mib 4096")
+COPIES = Path("/kaggle/input")
 PORT = 8080
 READY_FILE = Path("/tmp/model-server-ready.json")
 SERVER_LOG = Path("model-server.log")
@@ -57,7 +58,7 @@ class MemoryFile:
 
     def __init__(self, name, address):
         self.url = f"https://huggingface.co/{address}"
-        self.copy = next(Path("/kaggle/input").rglob(Path(address).name), None)
+        self.copy = next(COPIES.rglob(Path(address).name), None)
         self.size = self.copy.stat().st_size if self.copy else self.size_online()
         # Not in /dev/shm, which Kaggle limits to 14 GB.
         self.handle = os.memfd_create(name)
@@ -118,6 +119,12 @@ def unpack_engine():
     say("engine unpacked")
 
 
+def server_environment():
+    # Kaggle's own value holds the folder with the GPU driver, so it has to stay.
+    folders = [LIBRARIES, os.environ.get("LD_LIBRARY_PATH", "")]
+    return os.environ | {"LD_LIBRARY_PATH": ":".join(filter(None, folders))}
+
+
 def server_command(model, table, options):
     return [f"{ENGINE}/ninfer/ninfer-serve", model.path, "--ngram-table", table.path, "--ngram-residency", "disk",
             "--ngram-io", "mmap", "--port", str(PORT), "--model-id", "m", *options]
@@ -160,7 +167,7 @@ def start(options):
             engine.result()
             with open(SERVER_LOG, "w") as log:
                 server = subprocess.Popen(server_command(model, table, options), stdout=log, stderr=subprocess.STDOUT,
-                                          env=os.environ | {"LD_LIBRARY_PATH": LIBRARIES})
+                                          env=server_environment())
             wait_until_healthy(server)
             say("model on the cards")
             model.drop()
@@ -180,6 +187,7 @@ def start(options):
 
 
 def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped before the server was ready"))
     server = start(sys.argv[1:] or shlex.split(DEFAULT_OPTIONS))
     signal.signal(signal.SIGTERM, lambda *_: server.terminate())
     code = server.wait()
