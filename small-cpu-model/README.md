@@ -27,7 +27,18 @@ A later run on a slower Broadwell machine gave LFM3 12.2 stock and 14.9 patched,
 stock) and 8.3 (a file in the fast formats, patched, with more quality loss). The patches have not run on the EPYC
 machine yet. On Broadwell, memory bandwidth alone caps LFM3 at about 23.5.
 
+**In a cloud container** (4 cores of a Xeon with AVX-512, VNNI and AMX), one patched build, three rounds taking turns:
+
+| Model | Prefill 512 | Decode 128 |
+|---|---|---|
+| LFM3-1.7B | 196 to 248 | 31 to 34 |
+| MiniCPM5-15B-A2.5B | 115 to 119 | 21 to 22, later 26 to 27 with faster memory reads |
+| Nanbeige4.3-3B | 42 to 45 | 8.6 to 8.8 |
+
+MiniCPM5 was chosen on 2026-12-23 for further work, and CPU experiments moved from Kaggle to these containers.
+
 ## Experiments
 
 - `llama-cpp-baselines/`: stock llama.cpp on the models above, with and without drafters
 - `avx2-kernels/`: faster Q4_0 and Q6_K kernels for CPUs that have AVX2 but not VNNI
+- `avx512-kernels/`: the same kernels for AVX-512 with VNNI, faster memory reads, and the three models side by side
