@@ -9,10 +9,45 @@ left a lot unused.
 2. **Q6_K** (same patch). llama.cpp has no repacked Q6_K for x86, so the output layer of both models, which is
    Q6_K, ran row by row. It took 27% of LFM3's decode time and 25% of MiniCPM5's.
 3. **Prompts on sparse models** (`moe-prefill-draft.patch`, apply it second). Tokens that share an expert are
-   computed four at a time. Draft: one speed measurement, results not checked yet.
+   computed four at a time. One speed measurement so far. Perplexity over two chunks of 512 tokens is identical
+   with and without it (12.8563).
 
 `test_kernels.cpp` compares 1 and 2 with llama.cpp's own versions, including extreme values. Q4_0: 72 of 72 cases
 give identical bits. Q6_K: 36 of 36 agree to float rounding.
+
+## Results on Kaggle: steps 1 to 3
+
+Same type of machine, but this one was slower than the one below, stock included. `tuned-run/`, one run, all rows
+in `tuned-run/results-broadwell.jsonl`. Tokens per second:
+
+| Model | Build | Prefill 512 | Decode 128 |
+|---|---|---|---|
+| LFM3-1.7B QAD-Q4_0 | stock | 34.8 | 12.2 |
+| | patched | 62.8 | 14.9 |
+| | patched, huge pages | 63.4 | 15.0 |
+| MiniCPM5-15B-A2.5B Q4_K_M, official | stock | 16.8 | 7.3 |
+| | patched | 16.9 | 7.6 |
+| MiniCPM5 fast file | patched | 25.7 (20 to 31) | 8.0 |
+| | patched, huge pages | 30.9 | 8.3 |
+| Nanbeige4.3-3B Q4_K_M | stock | 8.1 | 2.8 |
+| | patched | 8.3 | 3.0 |
+
+- LFM3 gained 22% in decode here and 28% with step 1 alone below, so this run shows no extra gain from step 2.
+- Decode reads the whole model once per token. At 24.7 GB/s, the bandwidth measured in this run, LFM3's 1.05 GB
+  allows at most about 23.5 tokens/s. So 30 is out of reach on this machine for this file.
+- The patches need Q4_0 and Q6_K tensors, so Q4_K_M files hardly change.
+- "Fast file": quantized from the original weights with `minicpm5-tensor-types.txt` and bartowski's importance
+  matrix. "Huge pages": `GLIBC_TUNABLES=glibc.malloc.hugetlb=1`.
+
+What the MiniCPM5 files lose against Q8_0, on 32 KB of mixed text:
+
+| File | Perplexity ratio | Mean KL divergence | Same top token |
+|---|---|---|---|
+| Q4_K_M, official | 1.024 | 0.043 | 90.9% |
+| fast file | 1.040 | 0.080 | 87.8% |
+
+So the fast file reads prompts 1.8 times as fast and decodes 14% faster than the official file on stock llama.cpp,
+but strays from Q8_0 about twice as far.
 
 ## Results on Kaggle: step 1 only
 
@@ -72,7 +107,5 @@ Use gcc with OpenMP. A clang build without OpenMP was 2 to 3 times slower with d
 
 ## Next
 
-1. Run steps 1 and 2 on Kaggle against stock, for LFM3, MiniCPM5 and Nanbeige.
-2. Make the MiniCPM5 file from the original weights, not from an already quantized one, and measure what it loses.
-3. Check the results of step 3.
-4. Test the best setups on agent-style tasks.
+1. Measure stock and patched on Kaggle's AMD machine.
+2. Test the best setups on agent-style tasks.

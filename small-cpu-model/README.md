@@ -23,7 +23,9 @@ and AVX2, without AVX-512 or VNNI. The EPYC one has 31 GB of memory.
 | LFM3-1.7B | 23.1 | 15.0 | 19.4 |
 | MiniCPM5-15B-A2.5B | 15.3 (Q4_K_M) | 9.1 (Q4_0) | 11.2 (Q4_0) |
 
-A second patch is faster still in a cloud container, but has not run on Kaggle yet.
+A later run on a slower Broadwell machine gave LFM3 12.2 stock and 14.9 patched, and MiniCPM5 7.3 (official Q4_K_M,
+stock) and 8.3 (a file in the fast formats, patched, with more quality loss). The patches have not run on the EPYC
+machine yet. On Broadwell, memory bandwidth alone caps LFM3 at about 23.5.
 
 ## Experiments
 
