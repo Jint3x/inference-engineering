@@ -5,14 +5,15 @@
 Without options the server gets DEFAULT_OPTIONS. Wait for READY_FILE before sending requests, not only for
 /health: the server answers before the n-gram table is complete, and would then give wrong output.
 
-Kaggle's disk writes only about 220 MB/s, so nothing goes through it. The model is downloaded into memory,
-loaded onto the cards and dropped again. The n-gram table is downloaded into memory and stays there: the
+Kaggle's disk writes only about 220 MB/s, so nothing goes through it. The model is fetched into memory,
+loaded onto the cards and dropped again. The n-gram table is fetched into memory and stays there: the
 server reads its rows from the memory file as if it were on disk, so there is no second copy.
 
-Needs the output of pack_engine.py attached to the notebook.
+Needs the output of pack_engine.py attached to the notebook. Attached copies of the two model files are used too.
 """
 
 import json
+import mmap
 import os
 import shlex
 import signal
@@ -37,8 +38,9 @@ PORT = 8080
 READY_FILE = Path("/tmp/model-server-ready.json")
 SERVER_LOG = Path("model-server.log")
 
-CONNECTIONS = 16  # 919 MB/s. 8 gave 659, 32 gave 926 and 64 gave 699.
-PIECE = 128 << 20
+CONNECTIONS = 24
+PIECE = 256 << 20  # Smaller pieces lose time on new connections, larger ones on waiting for the last.
+BLOCK = 4 << 20
 SERVER_MEMORY = 6 << 30  # Kept free for the server while the model file is still in memory.
 START = time.time()
 
@@ -48,24 +50,47 @@ def say(*parts):
 
 
 class MemoryFile:
-    """A Hugging Face file held in memory, which other programs can open by its path."""
+    """A model file held in memory, which other programs can open by its path.
+
+    It comes from a copy attached to the notebook if there is one, and from Hugging Face otherwise.
+    """
 
     def __init__(self, name, address):
         self.url = f"https://huggingface.co/{address}"
-        head = subprocess.run(["curl", "-sSI", "--retry", "5", self.url], text=True, capture_output=True, check=True)
-        headers = dict(line.lower().split(": ", 1) for line in head.stdout.splitlines() if ": " in line)
-        self.size = int(headers["x-linked-size"])
-        self.sha256 = headers["x-linked-etag"].strip('"')
+        self.copy = next(Path("/kaggle/input").rglob(Path(address).name), None)
+        self.size = self.copy.stat().st_size if self.copy else self.size_online()
         # Not in /dev/shm, which Kaggle limits to 14 GB.
         self.handle = os.memfd_create(name)
         os.ftruncate(self.handle, self.size)
         self.path = f"/proc/{os.getpid()}/fd/{self.handle}"
+
+    def size_online(self):
+        head = subprocess.run(["curl", "-sSI", "--retry", "5", self.url], text=True, capture_output=True, check=True)
+        headers = dict(line.lower().split(": ", 1) for line in head.stdout.splitlines() if ": " in line)
+        return int(headers["x-linked-size"])
 
     def pieces(self):
         return [(self, start) for start in range(0, self.size, PIECE)]
 
     def fetch(self, start):
         length = min(PIECE, self.size - start)
+        if self.copy:
+            self.read_copy(start, length)
+        else:
+            self.download(start, length)
+
+    def read_copy(self, start, length):
+        with open(self.copy, "rb", buffering=0) as source, mmap.mmap(self.handle, length, offset=start) as target:
+            with memoryview(target) as view:
+                source.seek(start)
+                done = 0
+                while done < length:
+                    count = source.readinto(view[done:done + BLOCK])
+                    if not count:
+                        raise RuntimeError(f"{self.copy} ends early, at {start + done}")
+                    done += count
+
+    def download(self, start, length):
         command = ["curl", "-sSfL", "--http1.1", "--speed-limit", "1000000", "--speed-time", "10",
                    "-w", "%{stderr}%{size_download}", "-r", f"{start}-{start + length - 1}", self.url]
         for attempt in range(6):
