@@ -1,12 +1,14 @@
 """Compare NInfer-all setups on two T4 cards: layer split, tensor parallelism, drafting, one copy a card.
 
-    python run.py [setup ...] [--repeats N] [--warm-table] ["--extra=ENGINE OPTIONS"]
+    python run.py [setup ...] [--repeats N] ["--extra=ENGINE OPTIONS"]
 No setup names = all of them.
 """
 
 import argparse
 import glob
+import os
 import shlex
+import shutil
 import threading
 
 from bench_client import decode, fetch_long_text, parallel, prefill
@@ -20,6 +22,7 @@ FILES = {
     "iq3": (None, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer"),  # Made by convert_gguf.py.
     "iq2": ("WaveCut/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-NInfer-all", "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-ninfer-v3.ninfer"),
 }
+SHARED_TABLE = f"/dev/shm/{FILES['table'][1]}"
 SPLIT = ["--devices", "0,1"]
 TENSOR = [*SPLIT, "--tensor-parallel"]
 COPIES = ["--copies", "0;1"]
@@ -36,8 +39,6 @@ parser = argparse.ArgumentParser()
 parser.add_argument("setups", nargs="*")
 parser.add_argument("--repeats", type=int, default=1)
 parser.add_argument("--extra", default="", help="engine options added to every setup")
-parser.add_argument("--warm-table", action="store_true",
-                    help="read the n-gram table into the file cache once the model is on the GPUs")
 options = parser.parse_args()
 long_text = fetch_long_text()
 
@@ -64,6 +65,7 @@ SETUPS = {
     "layers-mtp3": ("q4", SPLIT + LONG + MTP, drafting),
     "tensor-dflash6": ("q4", TENSOR + LONG + DFLASH, drafting),
     "tensor-parallel": ("q4", TENSOR + MANY + NONE, many),
+    "tensor-parallel-mtp3": ("q4", TENSOR + MANY + MTP, many),
     "layers-parallel": ("q4", SPLIT + MANY + NONE, many),
     "tensor-bf16": ("q4", TENSOR + LONG + NONE + ["--tensor-parallel-prompt-partials", "bf16"], full),
     "tensor-host": ("q4", TENSOR + LONG + NONE + ["--tensor-parallel-transport", "host"], full),
@@ -77,16 +79,30 @@ SETUPS = {
 }
 
 
+def get_table():
+    """Put the n-gram table in shared memory if it fits, so that no server start has to read it again."""
+    if os.path.exists(SHARED_TABLE):
+        return
+    local = fetch(*FILES["table"])
+    if shutil.disk_usage("/dev/shm").free > os.path.getsize(local) + 2**30:
+        shutil.copy(local, SHARED_TABLE + ".part")
+        os.rename(SHARED_TABLE + ".part", SHARED_TABLE)
+        os.remove(local)
+        say("n-gram table is in shared memory")
+
+
 def warmed(work):
     """Loading the model pushes the table out of the file cache, so read it again before measuring."""
     def run(base):
-        shell(f"time cat {path('table')} > /dev/null; free -g")
+        shell(f"cat {path('table')} > /dev/null; free -g")
         return work(base)
     return run
 
 
 def path(key):
     repo, name = FILES[key]
+    if key == "table" and os.path.exists(SHARED_TABLE):
+        return SHARED_TABLE
     attached = glob.glob(f"/kaggle/input/**/{name}", recursive=True)
     return attached[0] if attached and not repo else f"{MODELS}/{name}"
 
@@ -94,19 +110,25 @@ def path(key):
 names = options.setups or list(SETUPS)
 shell("which zstd || (apt-get update -qq; apt-get install -y -qq zstd) 2>&1 | tail -1")
 shell(f"test -d {ENGINE}/ninfer || zstd -dc $(find /kaggle/input -name eng.tar.zst) | tar x -C /tmp; ls {ENGINE}/ninfer")
-needed = [key for key in ["table", *dict.fromkeys(SETUPS[name][0] for name in names)] if FILES[key][0]]
-downloads = {key: threading.Thread(target=fetch, args=FILES[key]) for key in needed}
-for key in needed:
-    downloads[key].start()
-downloads["table"].join()
+get_table()
+needed = dict.fromkeys(SETUPS[name][0] for name in names)
+downloads = {key: threading.Thread(target=fetch, args=FILES[key]) for key in needed if FILES[key][0]}
+for download in downloads.values():
+    download.start()
 for name in names:
     model, arguments, work = SETUPS[name]
     if model in downloads:
         downloads[model].join()
+    # The table must be in memory: read from disk, it made prompts up to 8 times slower.
+    if not os.path.exists(SHARED_TABLE):
+        if "--copies" in arguments:  # Two copies of the table would not fit in RAM.
+            work = warmed(work)
+        else:
+            arguments = [*arguments, "--ngram-residency", "ram"]
     command = [f"{ENGINE}/ninfer/ninfer-serve", path(model), "--ngram-table", path("table"),
                "--kv-dtype", "int8", "--no-prefix-reuse", "--port", "8080", "--model-id", "m",
                "--log-level", "debug", *arguments, *shlex.split(options.extra)]
-    measure(name, command, warmed(work) if options.warm_table else work, env={"LD_LIBRARY_PATH": LIBRARIES})
+    measure(name, command, work, env={"LD_LIBRARY_PATH": LIBRARIES})
 for name in names:
     shell(f"grep -iE 'transport|exchange|split|stage|peer|n-gram|drafts' log-{name}.txt | cut -c1-300 | head -12")
 say("finished")

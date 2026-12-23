@@ -13,7 +13,7 @@ GSQ-RCO Q4_K_S.
 ## Results so far
 
 T4 x2, 2026-12-23, one repeat each, greedy, INT8 KV cache, times measured at the client. Three repeats
-of the best setups are queued. Log: `logs/worker-v4-first-pass.log`.
+of the best setups are queued. Raw numbers: `results/`. Log: `logs/worker-v4-first-pass.log`.
 
 **Keep the n-gram table in RAM.** Tokens/s without drafting:
 

@@ -10,4 +10,4 @@ minutes and submitted again.
 | 09:01 | qwen4-p2-worker v1 | image that ran on 8 December | never started, cancelled 09:08 |
 | 09:08 | qwen4-p2-worker v2 | no accelerator setting, only `enable_gpu` | never started, cancelled 09:15 |
 | 09:18 | qwen4-p2-worker v3 | same as v2, limit raised to 6 minutes | never started, cancelled 09:25 |
-| 09:25 | qwen4-p2-worker v4 | same as v3 | **started 09:50**, after 25 minutes in the queue |
+| 09:25 | qwen4-p2-worker v4 | same as v3 | **started 09:50**, after 25 minutes in the queue. Ended about 10:40 without an error message and with an empty log, right after the ExLlamaV3 tests. Guess, not checked: more than 100 GB of models on the disk |

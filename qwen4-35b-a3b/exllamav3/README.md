@@ -14,4 +14,12 @@ setups compare the two splits, MTP drafting, both ways of exchanging data betwee
 
 ## Status
 
-No results yet: waiting for a T4 x2 session.
+First try on 2026-12-23: no speeds, all nine setups failed while loading.
+
+- **Layer split:** Triton could not create its cache in Kaggle's read-only home folder. `run.py` now
+  points it to `/tmp`.
+- **Tensor parallelism:** the loader did not find the 20.8 GB n-gram table. The published file has the
+  names it looks for, so the download was probably incomplete. The session log is lost, so this is a
+  guess. `run.py` now stops if the download fails, and `--clean` frees disk space first.
+
+The next try is queued in `../gpu-worker/queue.txt`.
