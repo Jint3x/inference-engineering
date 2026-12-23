@@ -74,12 +74,15 @@ def test_delete(folder, page):
     assert "never reported its end" in refuses(traces.delete, Kaggle(), folder)
     settings["state"] = "finished"
 
+    assert "not yet checked" in refuses(traces.delete, Kaggle(), folder)
+    traces.check(folder)
     shown = page / f"{RUN}_limit_a1_t1.json"
     good = shown.read_text()
     shown.unlink()
-    assert "not on the page" in refuses(traces.delete, Kaggle(), folder)
+    assert "not on the page" in refuses(traces.check, folder)
+    assert "not yet checked" in refuses(traces.delete, Kaggle(), folder)  # the failed check took the earlier note back
     shown.write_text(good.replace("File not found", "File found"))
-    assert "different on the page: steps" in refuses(traces.delete, Kaggle(), folder)
+    assert "different on the page: steps" in refuses(traces.check, folder)
     shown.write_text(good)
 
     raw = folder / "completed_a2_t1.jsonl"
@@ -91,7 +94,8 @@ def test_delete(folder, page):
     reason = refuses(traces.publish, folder)
     assert "Hugging Face token" in reason and key not in reason
     raw.write_text(good)
-
+    assert "not yet checked" in refuses(traces.delete, Kaggle(), folder)
+    traces.check(folder)
     traces.delete(Kaggle(), folder)
     assert Kaggle.deleted == [dataset_name(RUN)]
 

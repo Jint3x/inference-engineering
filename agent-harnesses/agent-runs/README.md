@@ -88,16 +88,21 @@ What is left when a run does not end well:
 
 ## 4 to 6. Bringing traces home
 
-Use the Python that has the kaggle package, and add what the page needs once:
+Kaggle and the page can be reached from different machines, as long as both see the folder with the raw traces.
 
 ```
+# with access to Kaggle
 PY=$(uv tool dir)/kaggle/bin/python
-uv pip install --python $PY huggingface_hub inspect-ai
-export TRACE_PAGE=OWNER/SPACE  # its name is in the project's notes, because the page is private
 $PY traces.py list
-$PY traces.py fetch RUN        # to /mnt/project-files/agent-traces/RUN/
-$PY traces.py publish RUN      # convert, look for keys, send, compare
-$PY traces.py delete RUN       # cannot be undone
+$PY traces.py fetch RUN            # to /mnt/project-files/agent-traces/RUN/
+
+# with access to the page
+python3 -m venv /tmp/page && /tmp/page/bin/pip install huggingface_hub inspect-ai
+export TRACE_PAGE=OWNER/SPACE      # its name is in the project's notes, because the page is private
+/tmp/page/bin/python traces.py publish RUN    # convert, look for keys, send, compare, write on-page.json
+
+# with access to Kaggle again
+$PY traces.py delete RUN           # cannot be undone
 ```
 
 ### On the trace page
@@ -124,7 +129,8 @@ $PY traces.py delete RUN       # cannot be undone
 The page holds converted runs, so its files can't be the same as Kaggle's. `delete` checks two things instead:
 
 1. The raw files in project storage have the same checksums as those on Kaggle. They stay there.
-2. Every trace is on the page, and each field equals a fresh conversion of the raw file.
+2. `on-page.json` lists every trace with the same checksum. `publish` and `check` write it once each field on the page
+   equals a fresh conversion of the raw file, and remove it when something differs.
 
 For a run that ended badly, add `--ended-badly`: it never reported its end, so make sure that its notebook is over.
 Traces never go to this repository, because it is public.

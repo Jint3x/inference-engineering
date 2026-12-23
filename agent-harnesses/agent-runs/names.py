@@ -13,6 +13,7 @@ PAGE_ID = re.compile(  # run and trace in one name, the id on the trace page
     rf"\d{{8}}-\d{{4}}_(?P<model>{PART})_(?P<harness>{PART})_(?P<tasks>{PART})_c(?P<container>\d+)"
     rf"_(?P<task>{PART})_a(?P<agent>\d+)_t(?P<attempt>\d+)")
 SETTINGS, CHECKSUMS, PACKAGE = "run.json", "checksums.txt", "traces.tgz"
+ON_PAGE = "on-page.json"  # written next to the raw traces once the page was compared with them
 
 
 def run_name(model, harness, tasks, container, start=None):

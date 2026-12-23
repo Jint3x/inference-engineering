@@ -1,22 +1,24 @@
-"""Bring traces home from Kaggle and put them on the trace page. Run with a Python that has the kaggle package.
+"""Bring traces home from Kaggle and put them on the trace page.
 
     traces.py list
     traces.py fetch RUN         download a run to FOLDER/RUN and compare every file with its checksum
     traces.py publish RUN       convert the run's traces and send them to the trace page
-    traces.py check RUN         compare the trace page with the traces in FOLDER/RUN
+    traces.py check RUN         compare the trace page with the traces in FOLDER/RUN, and note the result there
     traces.py delete RUN        delete a run from Kaggle, once its traces are safe
 
 FOLDER is the project's storage, or the one given with --folder. `fetch` also takes runs that are still going or ended
 badly, and says so. `publish` replaces what the page has under the same ids. `delete` cannot be undone. It refuses unless
-the run is over, FOLDER/RUN holds the same files as Kaggle, and the page shows every trace exactly as it converts from them.
+the run is over, FOLDER/RUN holds the same files as Kaggle, and `check` found every one of these traces on the page.
 
-The last three need huggingface_hub and inspect-ai in the same Python, the name of the page in TRACE_PAGE, and access to it:
-a token in HF_TOKEN, or one that is added to requests on their way out.
+The two sides can run on different machines that share FOLDER:
+- `list`, `fetch` and `delete` need a Python with the kaggle package, and access to Kaggle.
+- `publish` and `check` need huggingface_hub and inspect-ai, the name of the page in TRACE_PAGE, and access to it: a token in
+  HF_TOKEN, or one that is added to requests on their way out.
 """
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, tarfile, tempfile
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time
 from pathlib import Path
 
-from names import CHECKSUMS, PACKAGE, RUN, SETTINGS, dataset_name
+from names import CHECKSUMS, ON_PAGE, PACKAGE, RUN, SETTINGS, TRACE, dataset_name
 from page_format import convert_run, secrets_in, write_runs
 
 OWNER = "jint3x"
@@ -139,7 +141,8 @@ def runs_in(folder):
 
 
 def check(folder):
-    """Stop unless the page has every trace of `folder`, with each field as it converts from the raw file."""
+    """Stop unless the page has every trace of `folder`, with each field as it converts from the raw file. Note the success."""
+    (folder / ON_PAGE).unlink(missing_ok=True)
     with tempfile.TemporaryDirectory() as page:
         download_page(page, "data/*")
         shown = runs_in(Path(page))
@@ -150,7 +153,16 @@ def check(folder):
             raise SystemExit(f"{run['id']} is not on the page.")
         if wrong := [field for field in run if on_page.get(field) != run[field]]:
             raise SystemExit(f"{run['id']} is different on the page: {', '.join(wrong)}.")
+    checked = {path.name: digest(path) for path in folder.iterdir() if TRACE.fullmatch(path.name)}
+    (folder / ON_PAGE).write_text(json.dumps({"checked": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "traces": checked}, indent=1))
     print(f"{folder.name}: all {len(runs)} traces are on the page and match the raw files.")
+
+
+def not_checked_on_page(folder, sums):
+    """Traces that `check` has not found on the page with their present content."""
+    note = folder / ON_PAGE
+    checked = json.loads(note.read_text())["traces"] if note.is_file() else {}
+    return [name for name, value in sums.items() if TRACE.fullmatch(name) and checked.get(name) != value]
 
 
 def delete(api, folder, still_running=False):
@@ -161,7 +173,8 @@ def delete(api, folder, still_running=False):
         raise SystemExit(f"{run} never reported its end. If the notebook is really over, add --ended-badly.")
     if wrong := changed_files(folder, sums):
         raise SystemExit(f"not the same in {folder}: {', '.join(wrong)}. Fetch the run again. Nothing was deleted.")
-    check(folder)
+    if missing := not_checked_on_page(folder, sums):
+        raise SystemExit(f"not yet checked on the page: {', '.join(missing)}. Run `check` first. Nothing was deleted.")
     api.dataset_delete(OWNER, dataset_name(run), no_confirm=True)
     print(f"{run}: {len(sums)} files checked in {folder}, deleted from Kaggle.")
 
