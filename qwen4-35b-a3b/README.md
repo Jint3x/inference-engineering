@@ -9,7 +9,10 @@ large batches, decode 53 tokens/s without drafting and 57 (prose) to 81 (code) w
 ## Shared rules
 
 - Main version: [GSQ-RCO Q4_K_S](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF), 19.4 GB on the
-  GPUs. The n-gram table (11.5 or 21.8 GB) is kept in main memory: read from disk, it slows everything down.
+  GPUs. The n-gram table is kept in main memory: read from disk, it slows everything down. The llama.cpp tests use
+  the IQ4_NL table (11.5 GB), because Q8_0 (21.8 GB) and the model don't fit together. The authors of GSQ-RCO advise
+  against 4-bit tables for quality, so later quality tests need the Q8_0 one.
+- The current focus is the smaller IQ3_XXS version (14.0 GB), to see the highest speed.
 - All engines are measured with the same client and prompts, from the client's clock: prompt speed at 512, 4K, 16K
   and 32K tokens, writing speed on a code, a prose and a chat prompt, and 1, 4 and 8 requests at once.
 

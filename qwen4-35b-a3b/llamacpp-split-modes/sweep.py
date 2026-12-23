@@ -46,6 +46,8 @@ SETTINGS = {
     "tensor-ub2048-mtp2": setting("tensor", *LARGE_BATCH, *MTP, "2"),
     "layer-ub2048-mtp4-sure": setting("layer", *LARGE_BATCH, *MTP, "4", *SURE),
     "tensor-ub2048-mtp4-sure": setting("tensor", *LARGE_BATCH, *MTP, "4", *SURE),
+    "layer-16-users": setting("layer", users=16),
+    "tensor-16-users": setting("tensor", users=16),
     "layer-dflash7-sure": setting("layer", *DFLASH2, "7", *SURE),
 }
 ROUND_1 = list(SETTINGS)[:14]
@@ -60,7 +62,8 @@ def measure(base, name, users, long_text, size):
             result["prefill"] = prefill(base, long_text, (512,), 1, extra)
             result["decode"] = decode(base, 32, 1, extra)
         elif users > 1:
-            result["parallel"] = parallel(base, (1, 4, users), 512 if size == "full" else 256, extra)
+            result["parallel"] = parallel(base, [n for n in (1, 2, 4, 8, 16) if n <= users],
+                                          512 if size == "full" else 256, extra)
         elif size == "full":
             result["prefill"] = prefill(base, long_text, (512, 4096, 16384, 32768), 3, extra)
             log(f"{name}: {summary(result)}")
