@@ -1,0 +1,4 @@
+# rs.sh SHARES...: rough scores against exact ones, and how many words get exact scores
+B=../llama.cpp/build; S=../llama.cpp; ninja -C $B ggml-cpu llama 2>&1 | grep -E "error"; g++ -O2 -w -std=c++17 -I$S/include -I$S/ggml/include logits.cpp -o logits-new $B/src/libllama.a $B/ggml/src/libggml.a $B/ggml/src/libggml-cpu.a $B/ggml/src/libggml-base.a -fopenmp -lpthread -ldl
+for k in "$@"; do GGML_ROUGH_SCORES=$k ROUGH_STATS=1 ./logits-new ../models/Q4_K_M.gguf /tmp/mix.txt 1300 384 /tmp/mix.state - /tmp/rough-x.bin 2>/tmp/words.txt | cut -c25-; echo "share $k: $(./logits-new kl /tmp/rough-0.bin /tmp/rough-x.bin), words: $(python3 -c "
+import numpy as np; w=np.array([int(l.split()[1]) for l in open('/tmp/words.txt') if l.startswith('WORDS')]); print('mean %.0f, median %.0f, 90%% %.0f, most %d' % (w.mean(), np.median(w), np.percentile(w,90), w.max()))")"; done

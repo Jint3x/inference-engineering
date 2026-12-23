@@ -1556,10 +1556,10 @@ index b048e38..44d307b 100644
      const int ncols_interleaved = 8;
 diff --git a/ggml/src/ggml-cpu/flash-attn-gqa.h b/ggml/src/ggml-cpu/flash-attn-gqa.h
 new file mode 100644
-index 0000000..da1bbc8
+index 0000000..515f6f9
 --- /dev/null
 +++ b/ggml/src/ggml-cpu/flash-attn-gqa.h
-@@ -0,0 +1,568 @@
+@@ -0,0 +1,679 @@
 +#pragma once
 +
 +// Flash attention for models in which many query heads share one key and value head (grouped-query attention).
@@ -1577,12 +1577,20 @@ index 0000000..da1bbc8
 +// computes all queries over a piece of the earlier tokens, and the pieces are joined in a fixed order. The pieces only depend
 +// on the position, so a token gets the same bits however many others are computed with it.
 +//
++// Converting an earlier token takes longer than using it for one query. So with a few queries the converted blocks are kept
++// for the next token, which takes as much memory as the keys and values themselves. A block is converted again if a
++// fingerprint of its keys has changed. GGML_ATTN_KEEP=0 switches this off.
++//
 +// Included by ops.cpp.
 +
 +#if defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512VL__) && defined(__AVX512DQ__) && defined(__AVX512VNNI__)
 +#define GGML_FLASH_ATTN_GQA
 +
 +#include <immintrin.h>
++
++#include <map>
++#include <memory>
++#include <mutex>
 +
 +static bool ggml_flash_attn_gqa_supported(const ggml_tensor * dst) {
 +    const ggml_tensor * q    = dst->src[0];
@@ -1922,6 +1930,89 @@ index 0000000..da1bbc8
 +    }
 +};
 +
++// A converted block of earlier tokens
++struct block {
++    int32_t * ks, * vs;                 // as in scratch
++    float   * k_scale, * v_scale;       // [BLOCK]
++    __m512i * fingerprint;              // null if the block isn't kept
++};
++
++// The converted blocks of a layer, kept from one token to the next
++struct kept_blocks {
++    static constexpr int64_t PART = 16;         // blocks that are allocated together
++
++    const void * values;
++    int64_t dk, dv, heads, last_use = 0;
++    size_t  stride;
++    std::vector<char *> parts;
++
++    kept_blocks(const plan & p, const ggml_tensor * k, const ggml_tensor * v) : values(v->data), dk(p.dk), dv(p.dv), heads(p.n_head_kv), stride(k->nb[1]) {}
++    ~kept_blocks() { for (char * part : parts) { ggml_aligned_free(part, size_part()); } }
++
++    bool fits(const plan & p, const ggml_tensor * k, const ggml_tensor * v) const {
++        return values == v->data && dk == p.dk && dv == p.dv && heads == p.n_head_kv && stride == k->nb[1];
++    }
++    size_t size_block() const { return BLOCK * ((dk + dv) * sizeof(int16_t) + 2 * sizeof(float)) + 64; }
++    size_t size_part()  const { return PART * heads * size_block(); }
++
++    bool reserve(int64_t n_blocks) {
++        while ((int64_t) parts.size() * PART < n_blocks) {
++            char * part = (char *) ggml_aligned_malloc(size_part());
++            if (!part) {
++                return false;
++            }
++            for (int64_t i = 0; i < PART * heads; i++) {
++                memset(part + (i + 1) * size_block() - 64, 0, 64);      // no keys have this fingerprint
++            }
++            parts.push_back(part);
++        }
++        return true;
++    }
++    block get(int64_t kv_head, int64_t index) const {
++        char * at = parts[index / PART] + (index % PART * heads + kv_head) * size_block();
++        char * v = at + BLOCK * dk * sizeof(int16_t), * scales = v + BLOCK * dv * sizeof(int16_t);
++        return { (int32_t *) at, (int32_t *) v, (float *) scales, (float *) scales + BLOCK, (__m512i *) ((float *) scales + 2 * BLOCK) };
++    }
++
++    // The blocks for the keys and values of this operation, or null if there is no memory for them
++    static std::shared_ptr<kept_blocks> find(const plan & p, const ggml_tensor * k, const ggml_tensor * v) {
++        static const bool wanted = [] { const char * s = getenv("GGML_ATTN_KEEP"); return !s || atoi(s); }();
++        static std::mutex lock;
++        static std::map<const void *, std::shared_ptr<kept_blocks>> all;
++        static int64_t uses = 0;
++        if (!wanted) {
++            return nullptr;
++        }
++        std::lock_guard<std::mutex> guard(lock);
++        auto & entry = all[k->data];
++        if (!entry || !entry->fits(p, k, v)) {
++            entry = std::make_shared<kept_blocks>(p, k, v);
++            for (auto it = all.begin(); it != all.end();) {     // of models that are gone
++                it = it->second != entry && uses - it->second->last_use > 10000 ? all.erase(it) : std::next(it);
++            }
++        }
++        const auto found = entry;
++        found->last_use = ++uses;
++        return found->reserve(p.n_kv / BLOCK) ? found : nullptr;
++    }
++};
++
++// Changes if any of the keys change. Every number of a key depends on the token, its position and all tokens before it, so
++// the first 32 of them are enough. Values are always written together with their keys.
++static inline __m512i take_fingerprint(const ggml_tensor * k, int64_t kv_head, int64_t first) {
++    const char * row = (const char *) k->data + kv_head * k->nb[2] + first * k->nb[1];
++    const __m512i mix = _mm512_set1_epi64(0x9e3779b97f4a7c15);
++    __m512i a = mix, b = _mm512_set1_epi64(0x2545f4914f6cdd1d);
++    for (int64_t i = 0; i < BLOCK; i += 2, row += 2 * k->nb[1]) {
++        const __m512i x = _mm512_loadu_si512(row), y = _mm512_loadu_si512(row + k->nb[1]);
++        _mm_prefetch(row + BLOCK * k->nb[1], _MM_HINT_T0);
++        _mm_prefetch(row + (BLOCK + 1) * k->nb[1], _MM_HINT_T0);
++        a = _mm512_add_epi64(_mm512_rol_epi64(_mm512_xor_si512(a, x), 23), _mm512_mul_epu32(_mm512_xor_si512(a, x), mix));
++        b = _mm512_add_epi64(_mm512_rol_epi64(_mm512_xor_si512(b, y), 29), _mm512_mul_epu32(_mm512_xor_si512(b, y), mix));
++    }
++    return _mm512_or_si512(_mm512_xor_si512(a, _mm512_rol_epi64(b, 32)), _mm512_set1_epi64(1));
++}
++
 +// The queries t0 to t0 + n_queries of the heads that share kv_head, as integers
 +static void convert_queries(const ggml_tensor * dst, const plan & p, int64_t t0, int64_t n_queries, int64_t kv_head, int32_t * qs, float * q_scale, int16_t * row) {
 +    const ggml_tensor * q = dst->src[0];
@@ -1963,14 +2054,35 @@ index 0000000..da1bbc8
 +    }
 +}
 +
++// Converts the n earlier tokens from `first`
++static void convert_block(const ggml_tensor * k, const ggml_tensor * v, const plan & p, int64_t kv_head, int64_t first, int64_t n, int16_t * rows, const block & to) {
++    const int64_t dk = p.dk, dv = p.dv;
++    for (int64_t r = 0; r < BLOCK; r += 16) {
++        convert_rows(k, kv_head, first + r, n - r, 16, qk_max(dk), rows, dk, to.k_scale + r);
++        for (int64_t i = 0; i < dk / 2; i += 16) {
++            transpose_pairs(to.ks + r / TILE * TILE * dk / 2 + i * TILE + r % TILE, (const int32_t *) rows + i, dk / 2);
++        }
++    }
++    for (int64_t r = 0; r < BLOCK; r += 2) {
++        alignas(64) int16_t pair[2][512];
++        convert_rows(v, kv_head, first + r, n - r, 2, V_MAX, pair[0], 512, to.v_scale + r);
++        for (int64_t d = 0; d < dv; d += 16) {
++            const __m512i a = _mm512_cvtepu16_epi32(_mm256_load_si256((const __m256i *) (pair[0] + d)));
++            const __m512i b = _mm512_cvtepu16_epi32(_mm256_load_si256((const __m256i *) (pair[1] + d)));
++            _mm512_store_si512(to.vs + r / 2 * dv + d, _mm512_or_si512(a, _mm512_slli_epi32(b, 16)));
++        }
++    }
++}
++
 +// Adds the earlier tokens `first` to `last` to the results of the queries t0 to t0 + n_queries, for the heads that share kv_head.
 +// first is a multiple of BLOCK.
 +static void attend(const ggml_tensor * dst, const plan & p, int64_t t0, int64_t n_queries, int64_t kv_head, int64_t first, int64_t last,
-+        const int32_t * qs, const float * q_scale, const scratch & work, const result & to) {
++        const int32_t * qs, const float * q_scale, const scratch & work, const kept_blocks * kept, const result & to) {
 +    const ggml_tensor * k = dst->src[1], * v = dst->src[2], * mask = dst->src[3];
 +    const int64_t dk = p.dk, dv = p.dv, lanes = p.lanes;
 +
 +    alignas(64) float k_scale[BLOCK], v_scale[BLOCK], scores[LANES * BLOCK];
++    const block own = { work.ks, work.vs, k_scale, v_scale, nullptr };
 +    visible see[QUERIES];
 +
 +    for (; first < last; first += BLOCK) {
@@ -1984,20 +2096,15 @@ index 0000000..da1bbc8
 +            continue;
 +        }
 +
-+        for (int64_t r = 0; r < BLOCK; r += 16) {
-+            convert_rows(k, kv_head, first + r, n - r, 16, qk_max(dk), work.rows, dk, k_scale + r);
-+            for (int64_t i = 0; i < dk / 2; i += 16) {
-+                transpose_pairs(work.ks + r / TILE * TILE * dk / 2 + i * TILE + r % TILE, (const int32_t *) work.rows + i, dk / 2);
-+            }
++        const block now = kept && n == BLOCK ? kept->get(kv_head, first / BLOCK) : own;
++        bool ready = false;
++        if (now.fingerprint) {
++            const __m512i fingerprint = take_fingerprint(k, kv_head, first);
++            ready = _mm512_cmpeq_epi64_mask(fingerprint, _mm512_load_si512(now.fingerprint)) == 0xff;
++            _mm512_store_si512(now.fingerprint, fingerprint);
 +        }
-+        for (int64_t r = 0; r < BLOCK; r += 2) {
-+            alignas(64) int16_t pair[2][512];
-+            convert_rows(v, kv_head, first + r, n - r, 2, V_MAX, pair[0], 512, v_scale + r);
-+            for (int64_t d = 0; d < dv; d += 16) {
-+                const __m512i a = _mm512_cvtepu16_epi32(_mm256_load_si256((const __m256i *) (pair[0] + d)));
-+                const __m512i b = _mm512_cvtepu16_epi32(_mm256_load_si256((const __m256i *) (pair[1] + d)));
-+                _mm512_store_si512(work.vs + r / 2 * dv + d, _mm512_or_si512(a, _mm512_slli_epi32(b, 16)));
-+            }
++        if (!ready) {
++            convert_block(k, v, p, kv_head, first, n, work.rows, now);
 +        }
 +
 +        for (int64_t i = 0; i < n_queries * lanes; i += LANES) {
@@ -2006,10 +2113,10 @@ index 0000000..da1bbc8
 +                continue;
 +            }
 +            for (int64_t tile = 0; tile < BLOCK; tile += TILE) {
-+                compute_scores(scores + tile, qs + i * dk / 2, work.ks + tile * dk / 2, dk);
++                compute_scores(scores + tile, qs + i * dk / 2, now.ks + tile * dk / 2, dk);
 +            }
 +            for (int64_t j = i; j < i + LANES; j++) {
-+                compute_weights(scores + (j - i) * BLOCK, q_scale[j], k_scale, v_scale, mine, work.weights + j * BLOCK, to.top[j], to.sum[j], work.keep[j], work.w_scale[j]);
++                compute_weights(scores + (j - i) * BLOCK, q_scale[j], now.k_scale, now.v_scale, mine, work.weights + j * BLOCK, to.top[j], to.sum[j], work.keep[j], work.w_scale[j]);
 +            }
 +        }
 +        for (int64_t i = 0; i < n_queries * lanes; i += LANES) {
@@ -2018,12 +2125,12 @@ index 0000000..da1bbc8
 +            }
 +            int64_t d = 0;
 +            for (; d + 48 <= dv; d += 48) {
-+                add_values<3>(to.out + i * dv + d, dv, work.weights + i * BLOCK, work.vs + d, n, work.keep + i, work.w_scale + i);
++                add_values<3>(to.out + i * dv + d, dv, work.weights + i * BLOCK, now.vs + d, n, work.keep + i, work.w_scale + i);
 +            }
 +            if (dv - d == 32) {
-+                add_values<2>(to.out + i * dv + d, dv, work.weights + i * BLOCK, work.vs + d, n, work.keep + i, work.w_scale + i);
++                add_values<2>(to.out + i * dv + d, dv, work.weights + i * BLOCK, now.vs + d, n, work.keep + i, work.w_scale + i);
 +            } else if (dv - d == 16) {
-+                add_values<1>(to.out + i * dv + d, dv, work.weights + i * BLOCK, work.vs + d, n, work.keep + i, work.w_scale + i);
++                add_values<1>(to.out + i * dv + d, dv, work.weights + i * BLOCK, now.vs + d, n, work.keep + i, work.w_scale + i);
 +            }
 +        }
 +    }
@@ -2054,7 +2161,7 @@ index 0000000..da1bbc8
 +}
 +
 +// A few queries: the piece of earlier tokens with this number, counted from the end so that the largest come first
-+static void compute_piece(const ggml_tensor * dst, const plan & p, int64_t piece, const scratch & work, char * shared) {
++static void compute_piece(const ggml_tensor * dst, const plan & p, int64_t piece, const scratch & work, const kept_blocks * kept, char * shared) {
 +    for (int64_t kv_head = 0; kv_head < p.n_head_kv; kv_head++) {
 +        result(shared + (piece * p.n_head_kv + kv_head) * p.size_result(), p).clear(p);
 +    }
@@ -2063,7 +2170,7 @@ index 0000000..da1bbc8
 +        for (int64_t kv_head = 0; kv_head < p.n_head_kv; kv_head++) {
 +            const result to(shared + (piece * p.n_head_kv + kv_head) * p.size_result(), p);
 +            attend(dst, p, 0, p.n_tokens, kv_head, first, std::min(first + BLOCK, p.start[piece + 1]),
-+                (const int32_t *) ((const char *) work.qs + kv_head * p.size_q()), (const float *) ((const char *) work.q_scale + kv_head * p.size_scales()), work, to);
++                (const int32_t *) ((const char *) work.qs + kv_head * p.size_q()), (const float *) ((const char *) work.q_scale + kv_head * p.size_scales()), work, kept, to);
 +        }
 +    }
 +}
@@ -2074,7 +2181,7 @@ index 0000000..da1bbc8
 +    const result to(work.results, p);
 +    to.clear(p);
 +    convert_queries(dst, p, t0, n_queries, kv_head, work.qs, work.q_scale, work.rows);
-+    attend(dst, p, t0, n_queries, kv_head, 0, p.n_kv, work.qs, work.q_scale, work, to);
++    attend(dst, p, t0, n_queries, kv_head, 0, p.n_kv, work.qs, work.q_scale, work, nullptr, to);
 +    for (int64_t t = 0; t < n_queries; t++) {
 +        for (int64_t lane = 0; lane < p.share; lane++) {
 +            finish(dst, p, &to, 1, t0, t, kv_head * p.share + lane);
@@ -2086,7 +2193,7 @@ index 0000000..da1bbc8
 +
 +static size_t ggml_flash_attn_gqa_work_size(const ggml_tensor * dst, int nth) {
 +    const gqa::plan p(dst, nth);
-+    return nth * p.size_thread() + p.size_shared() + 64;
++    return nth * p.size_thread() + p.size_shared() + 128;
 +}
 +
 +static void ggml_compute_forward_flash_attn_gqa(const ggml_compute_params * params, ggml_tensor * dst) {
@@ -2095,10 +2202,14 @@ index 0000000..da1bbc8
 +    char * memory = (char *) (((uintptr_t) params->wdata + 63) & ~(uintptr_t) 63);
 +    const gqa::scratch work(memory + ith * p.size_thread(), p);
 +    char * shared = memory + nth * p.size_thread();
-+    GGML_ASSERT(shared + p.size_shared() <= (char *) params->wdata + params->wsize);
++    auto ** kept = (const gqa::kept_blocks **) (shared + p.size_shared());
++    GGML_ASSERT((char *) (kept + 1) <= (char *) params->wdata + params->wsize);
++    std::shared_ptr<gqa::kept_blocks> held;
 +
 +    if (ith == 0) {
 +        ggml_threadpool_chunk_set(params->threadpool, nth);
++        held  = p.few ? gqa::kept_blocks::find(p, dst->src[1], dst->src[2]) : nullptr;
++        *kept = held.get();
 +    }
 +    if (p.few) {
 +        for (int64_t kv_head = 0; kv_head < p.n_head_kv; kv_head++) {
@@ -2108,7 +2219,7 @@ index 0000000..da1bbc8
 +    ggml_barrier(params->threadpool);
 +    for (int64_t item = ith; item < p.items; item = ggml_threadpool_chunk_add(params->threadpool, 1)) {
 +        if (p.few) {
-+            gqa::compute_piece(dst, p, p.items - 1 - item, work, shared);
++            gqa::compute_piece(dst, p, p.items - 1 - item, work, *kept, shared);
 +        } else {
 +            gqa::compute_chunk(dst, p, item, work);
 +        }
@@ -2130,10 +2241,10 @@ index 0000000..da1bbc8
 +#endif
 diff --git a/ggml/src/ggml-cpu/fused-products.h b/ggml/src/ggml-cpu/fused-products.h
 new file mode 100644
-index 0000000..15a426e
+index 0000000..29cc74a
 --- /dev/null
 +++ b/ggml/src/ggml-cpu/fused-products.h
-@@ -0,0 +1,644 @@
+@@ -0,0 +1,654 @@
 +#pragma once
 +
 +// Groups of matrix products in one step.
@@ -2326,6 +2437,12 @@ index 0000000..15a426e
 +static size_t fused_products_work_size(int64_t n, int64_t n_rows) {
 +    return 64 + prepared_rows::bytes(n, n_rows);
 +}
++
++}  // namespace ggml::cpu::repack
++
++#include "rough-scores.h"
++
++namespace ggml::cpu::repack {
 +
 +static void compute_products(const ggml_compute_params * params, const fused_products & group) {
 +    const ggml_tensor * input = group.nodes[0]->src[1];
@@ -2762,6 +2879,10 @@ index 0000000..15a426e
 +    if (!ggml::cpu::repack::match_products(graph, node_n, group)) {
 +        return -1;
 +    }
++    const ggml_tensor * node = group.nodes[0];
++    if (group.n == 1 && ggml::cpu::repack::rough_supported(node->src[0], node->src[1]->ne[1]) && ggml::cpu::repack::compute_rough(params, node)) {
++        return group.n_nodes - 1;
++    }
 +    ggml::cpu::repack::compute_products(params, group);
 +    return group.n_nodes - 1;
 +}
@@ -3013,7 +3134,7 @@ index 22017df..b437073 100644
  void ggml_compute_forward_flash_attn_back(
          const struct ggml_compute_params * params,
 diff --git a/ggml/src/ggml-cpu/repack.cpp b/ggml/src/ggml-cpu/repack.cpp
-index 6624398..5365401 100644
+index 6624398..d3fc79c 100644
 --- a/ggml/src/ggml-cpu/repack.cpp
 +++ b/ggml/src/ggml-cpu/repack.cpp
 @@ -13,6 +13,7 @@
@@ -3024,20 +3145,23 @@ index 6624398..5365401 100644
  #include <cassert>
  #include <cstdio>  // for GGML_ASSERT
  
-@@ -4232,6 +4233,12 @@ static int repack_mxfp4_to_mxfp4_8_bl(struct ggml_tensor * t, int interleave_blo
+@@ -4232,6 +4233,15 @@ static int repack_mxfp4_to_mxfp4_8_bl(struct ggml_tensor * t, int interleave_blo
  }
  
  namespace ggml::cpu::repack {
 +
 +#ifdef GGML_CPU_HAS_ROW_KERNELS
 +static size_t fused_products_work_size(int64_t n, int64_t n_rows);
++static size_t rough_work_size(int64_t n, int64_t n_rows, int n_threads);
++static bool   rough_supported(const ggml_tensor * matrix, int64_t n_rows);
++static void   rough_forget(const ggml_tensor * matrix);
 +static size_t fused_moe_work_size(int64_t n_ids, int64_t n_tokens, int64_t n_embd, int64_t n_ff);
 +#endif
 +
  // repack
  template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS>
  int repack(struct ggml_tensor *, const void *, size_t);
-@@ -4553,12 +4560,16 @@ class tensor_traits_base : public ggml::cpu::tensor_traits {
+@@ -4553,12 +4563,19 @@ class tensor_traits_base : public ggml::cpu::tensor_traits {
  
  template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PARAM_TYPE> class tensor_traits : public tensor_traits_base {
  
@@ -3051,11 +3175,14 @@ index 6624398..5365401 100644
                      size = ggml_row_size(PARAM_TYPE, ggml_nelements(op->src[1]));
 +#ifdef GGML_CPU_HAS_ROW_KERNELS
 +                    size = MAX(size, fused_products_work_size(op->src[1]->ne[0], ggml_nrows(op->src[1])));
++                    if (rough_supported(op->src[0], ggml_nrows(op->src[1]))) {
++                        size += rough_work_size(op->src[1]->ne[0], ggml_nrows(op->src[1]), n_threads);
++                    }
 +#endif
                      return true;
                  }
              case GGML_OP_MUL_MAT_ID:
-@@ -4573,6 +4584,10 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+@@ -4573,6 +4590,10 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
  
                      size += sizeof_mmid_row_mapping*ne02*(ne12 + 1);
  
@@ -3066,7 +3193,7 @@ index 6624398..5365401 100644
                      return true;
                  }
              default:
-@@ -4896,7 +4911,40 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+@@ -4896,7 +4917,40 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
                  return;
              }
  
@@ -3108,7 +3235,7 @@ index 6624398..5365401 100644
                  struct mmid_row_mapping row_mapping = MMID_MATRIX_ROW(cur_a, ir1);
  
                  const int id = row_mapping.i1;  // selected expert index
-@@ -4926,6 +4974,10 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+@@ -4926,6 +4980,10 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
  
  }  // namespace ggml::cpu::repack
  
@@ -3119,7 +3246,7 @@ index 6624398..5365401 100644
  static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(const struct ggml_tensor * cur) {
      // instance for Q1_0
      static const ggml::cpu::repack::tensor_traits<block_q1_0, 4, 4, GGML_TYPE_Q8_0> q1_0_4x4_q8_0;
-@@ -5072,6 +5124,11 @@ static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(cons
+@@ -5072,6 +5130,11 @@ static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(cons
              }
          }
      } else if (cur->type == GGML_TYPE_Q6_K) {
@@ -3131,6 +3258,16 @@ index 6624398..5365401 100644
          if (ggml_cpu_has_neon() && ggml_cpu_has_matmul_int8()) {
              if (cur->ne[1] % 8 == 0) {
                  return &q6_K_8x8_q8_K;
+@@ -5174,6 +5237,9 @@ static void ggml_backend_cpu_repack_buffer_set_tensor(ggml_backend_buffer_t buff
+     GGML_ASSERT(offset == 0);
+     GGML_ASSERT(size == ggml_nbytes(tensor));
+ 
++#ifdef GGML_CPU_HAS_ROW_KERNELS
++    ggml::cpu::repack::rough_forget(tensor);
++#endif
+     auto tensor_traits = (ggml::cpu::repack::tensor_traits_base *) tensor->extra;
+     auto OK            = tensor_traits->repack(tensor, data, size);
+ 
 diff --git a/ggml/src/ggml-cpu/repack.h b/ggml/src/ggml-cpu/repack.h
 index fc6715c..35e2f95 100644
 --- a/ggml/src/ggml-cpu/repack.h
@@ -3151,6 +3288,435 @@ index fc6715c..35e2f95 100644
  extern "C" {
  #endif
  
+diff --git a/ggml/src/ggml-cpu/rough-scores.h b/ggml/src/ggml-cpu/rough-scores.h
+new file mode 100644
+index 0000000..4368cd6
+--- /dev/null
++++ b/ggml/src/ggml-cpu/rough-scores.h
+@@ -0,0 +1,423 @@
++#pragma once
++
++// The scores of all words in two steps.
++//
++// The output matrix of a model with a large vocabulary is a big part of what is read for a token, but only the best few
++// words matter. So every word first gets a rough score from a copy of the matrix with 2 bits per weight. Then the best
++// words, which hold almost all of the probability, get exact scores from the real matrix. The others keep their rough
++// scores, moved up a little so that together they are about as likely as before.
++//
++// A few columns hold most of the sum, because their inputs are large. The rough copy has 8 bits for the weights in those.
++//
++// The scores of a token have the same bits however many tokens are computed at once.
++//
++// GGML_ROUGH_SCORES sets the share of the probability that may stay rough (default 0.01, 0 switches this off).
++//
++// Included by fused-products.h.
++
++#include "ggml-quants.h"
++
++#include <cmath>
++#include <map>
++#include <memory>
++#include <mutex>
++#include <numeric>
++
++namespace ggml::cpu::repack {
++
++static constexpr int64_t ROUGH_MIN_WORDS = 100000;
++static constexpr int     ROUGH_HEAVY     = 64;      // columns with 8 bits
++static constexpr int     ROUGH_BUCKETS   = 2048;    // for finding the best words: 16 per point, from -64 to 64
++
++static constexpr int64_t ROUGH_MIN_EXACT = 128;     // so many words always get exact scores
++static constexpr int64_t ROUGH_MAX_EXACT = 4096;
++
++static double rough_share() {
++    static const double share = [] { const char * s = getenv("GGML_ROUGH_SCORES"); return s ? atof(s) : 0.01; }();
++    return share;
++}
++
++// The rough copy. 16 words are one block: a line per 16 columns with 2 bits per weight, then the heavy columns with a
++// line per 4 columns, then a line with the scales of the 16 words.
++struct rough_matrix {
++    int64_t n = 0, words = 0, lines = 0, block_size = 0;
++    std::vector<float>   mean;                      // of each column
++    std::vector<int32_t> heavy;                     // columns with 8 bits
++    std::vector<uint8_t> is_heavy;                  // by column
++    std::vector<float>   step;                      // of each heavy column
++    std::vector<double>  sums, squares, errors;     // while building, by thread
++    float     error = 0;                            // mean squared error of a weight
++    uint8_t * data  = nullptr;
++    std::atomic<bool> ready { false };
++
++    ~rough_matrix() { ggml_aligned_free(data, words / 16 * block_size); }
++};
++
++static std::mutex                                               rough_lock;
++static std::map<const void *, std::shared_ptr<rough_matrix>>    rough_matrices;
++
++// the matrix gets new contents
++static void rough_forget(const ggml_tensor * matrix) {
++    if (matrix->ne[1] >= ROUGH_MIN_WORDS) {
++        std::lock_guard<std::mutex> guard(rough_lock);
++        rough_matrices.erase(matrix->data);
++    }
++}
++
++static bool rough_supported(const ggml_tensor * matrix, int64_t n_rows) {
++    return matrix->type == GGML_TYPE_Q6_K && matrix->ne[1] >= ROUGH_MIN_WORDS && matrix->ne[1] % 16 == 0 && matrix->ne[2] == 1 &&
++        n_rows < FEW_TOKENS && rough_share() > 0;
++}
++
++// an input row for the rough matrix
++struct rough_row {
++    float   light_scale, heavy_scale, offset;       // score = offset + light_scale * scale of the word * light sum + heavy_scale * heavy sum
++    int32_t light_sum, heavy_sum;                   // corrections for the unsigned weights
++    int8_t  heavy[ROUGH_HEAVY];
++
++    // the other columns follow
++    int8_t       * light()       { return (int8_t *) (this + 1); }
++    const int8_t * light() const { return (const int8_t *) (this + 1); }
++
++    static size_t size(int64_t n) { return GGML_PAD(sizeof(rough_row) + n, 64); }
++};
++
++static size_t rough_work_size(int64_t n, int64_t n_rows, int n_threads) {
++    return 128 + n_rows * rough_row::size(n) + n_threads * n_rows * ROUGH_BUCKETS * sizeof(uint32_t) + n_rows * sizeof(float);
++}
++
++// 8 words of the repacked matrix as floats
++static void unpack_words(const block_q6_Kx8 * packed, float * out, int64_t n) {
++    static thread_local std::vector<block_q6_K> words;
++    const int64_t nb = n / QK_K;
++    words.resize(8 * nb);
++    for (int64_t b = 0; b < nb; b++) {
++        for (int w = 0; w < 8; w++) {
++            block_q6_K & x = words[w * nb + b];
++            x.d = packed[b].d[w];
++            for (int i = 0; i < QK_K / 16; i++)    { x.scales[i] = packed[b].scales[i * 8 + w]; }
++            for (int i = 0; i < QK_K / 2 / 8; i++) { memcpy(x.ql + i * 8, packed[b].ql + (i * 8 + w) * 8, 8); }
++            for (int i = 0; i < QK_K / 4 / 8; i++) { memcpy(x.qh + i * 8, packed[b].qh + (i * 8 + w) * 8, 8); }
++        }
++    }
++    for (int w = 0; w < 8; w++) {
++        dequantize_row_q6_K(words.data() + w * nb, out + w * n, n);
++    }
++}
++
++// Every thread calls this once, before the first use. `weights` are the factors of the norm in front of the matrix, or null.
++static void rough_build(const ggml_compute_params * params, rough_matrix & rough, const ggml_tensor * matrix, const float * weights) {
++    const int     ith = params->ith, nth = params->nth;
++    const int64_t n = matrix->ne[0], blocks = matrix->ne[1] / 16, from = blocks * ith / nth, to = blocks * (ith + 1) / nth;
++    const auto words = [&](int64_t block, float * x) {
++        for (int half = 0; half < 2; half++) {
++            unpack_words((const block_q6_Kx8 *) ((const char *) matrix->data + (block * 16 + half * 8) * matrix->nb[1]), x + half * 8 * n, n);
++        }
++    };
++    if (ith == 0) {
++        rough.n = n;
++        rough.words = matrix->ne[1];
++        rough.lines = n / 16;
++        rough.block_size = (rough.lines + ROUGH_HEAVY / 4 + 1) * 64;
++        rough.data = (uint8_t *) ggml_aligned_malloc(blocks * rough.block_size);
++        GGML_ASSERT(rough.data);
++        rough.sums.assign(nth * n, 0);
++        rough.squares.assign(nth * n, 0);
++        rough.errors.assign(nth, 0);
++    }
++    ggml_barrier(params->threadpool);
++
++    // which columns are heavy
++    std::vector<float> x(16 * n);
++    std::vector<double> sum(n), square(n);
++    for (int64_t b = from; b < to; b += 4) {        // a quarter of the words is enough
++        words(b, x.data());
++        for (int w = 0; w < 16; w++) {
++            for (int64_t j = 0; j < n; j++) {
++                const float v = x[w * n + j];
++                sum[j]    += v;
++                square[j] += v * v;
++            }
++        }
++    }
++    std::copy(sum.begin(), sum.end(), rough.sums.begin() + ith * n);
++    std::copy(square.begin(), square.end(), rough.squares.begin() + ith * n);
++    ggml_barrier(params->threadpool);
++    if (ith == 0) {
++        int64_t count = 0;
++        for (int t = 0; t < nth; t++) {
++            count += (blocks * (t + 1) / nth - blocks * t / nth + 3) / 4 * 16;
++        }
++        std::vector<double> part(n);
++        rough.mean.resize(n);
++        for (int64_t j = 0; j < n; j++) {
++            double s = 0, q = 0;
++            for (int t = 0; t < nth; t++) {
++                s += rough.sums[t * n + j];
++                q += rough.squares[t * n + j];
++            }
++            rough.mean[j] = s / count;
++            part[j] = (q / count - s / count * (s / count)) * (weights ? weights[j] * weights[j] : 1.0f);
++        }
++        std::vector<int32_t> order(n);
++        std::iota(order.begin(), order.end(), 0);
++        std::stable_sort(order.begin(), order.end(), [&](int32_t a, int32_t b) { return part[a] > part[b]; });
++        rough.heavy.assign(order.begin(), order.begin() + ROUGH_HEAVY);
++        std::sort(rough.heavy.begin(), rough.heavy.end());
++        rough.is_heavy.assign(n, 0);
++        rough.step.resize(ROUGH_HEAVY);
++        for (int i = 0; i < ROUGH_HEAVY; i++) {
++            const int32_t j = rough.heavy[i];
++            rough.is_heavy[j] = 1;
++            rough.step[i] = 10 * std::sqrt(part[j] / (weights ? weights[j] * weights[j] : 1.0f)) / 127;
++        }
++    }
++    ggml_barrier(params->threadpool);
++
++    double error = 0;
++    for (int64_t b = from; b < to; b++) {
++        words(b, x.data());
++        uint8_t * block = rough.data + b * rough.block_size, * heavy = block + rough.lines * 64;
++        float * scales = (float *) (heavy + ROUGH_HEAVY * 16);
++        memset(block, 0, rough.block_size);
++        for (int w = 0; w < 16; w++) {
++            float * v = x.data() + w * n;
++            float squares = 0;
++            for (int64_t j = 0; j < n; j++) {
++                v[j] -= rough.mean[j];
++                squares += rough.is_heavy[j] ? 0 : v[j] * v[j];
++            }
++            const float to_level = 1 / std::max(std::sqrt(squares / (n - ROUGH_HEAVY)), 1e-20f);
++            float match = 0, levels = 0;
++            for (int64_t j = 0; j < n; j++) {
++                if (rough.is_heavy[j]) {
++                    continue;
++                }
++                const int q = std::clamp((int) std::floor(v[j] * to_level) + 2, 0, 3);
++                block[j / 16 * 64 + w * 4 + j % 4] |= q << (j % 16 / 4 * 2);
++                match  += v[j] * (q - 1.5f);
++                levels += (q - 1.5f) * (q - 1.5f);
++            }
++            scales[w] = match / levels;
++            error += (squares - match * match / levels) / (n - ROUGH_HEAVY);
++            for (int i = 0; i < ROUGH_HEAVY; i++) {
++                heavy[i / 4 * 64 + w * 4 + i % 4] = 128 + std::clamp((int) std::lround(v[rough.heavy[i]] / rough.step[i]), -127, 127);
++            }
++        }
++    }
++    rough.errors[ith] = error;
++    ggml_barrier(params->threadpool);
++    if (ith == 0) {
++        rough.error = std::accumulate(rough.errors.begin(), rough.errors.end(), 0.0) / rough.words;
++        rough.sums.clear();
++        rough.squares.clear();
++        rough.ready = true;
++        GGML_LOG_INFO("%s: rough copy of %s for the first step of the scores, %.0f MB\n", __func__, matrix->name, blocks * rough.block_size / 1e6);
++    }
++    ggml_barrier(params->threadpool);
++}
++
++static void prepare_rough_row(const rough_matrix & rough, const float * x, rough_row * row) {
++    const int64_t n = rough.n;
++    float largest = 0, squares = 0, offset = 0;
++    for (int64_t j = 0; j < n; j++) {
++        offset += x[j] * rough.mean[j];
++        if (!rough.is_heavy[j]) {
++            largest  = std::max(largest, std::fabs(x[j]));
++            squares += x[j] * x[j];
++        }
++    }
++    // the exact scores vary around the rough ones, and the higher ones among them count more, hence the last term
++    row->offset      = offset + 0.5f * squares * rough.error;
++    row->light_scale = largest / 127;
++    row->light_sum   = 0;
++    const float to_int = largest > 0 ? 127 / largest : 0;
++    int8_t * light = row->light();
++    for (int64_t j = 0; j < n; j++) {
++        light[j] = rough.is_heavy[j] ? 0 : (int8_t) std::lrintf(x[j] * to_int);
++        row->light_sum += light[j];
++    }
++    float heavy = 0;
++    for (int i = 0; i < ROUGH_HEAVY; i++) {
++        heavy = std::max(heavy, std::fabs(x[rough.heavy[i]] * rough.step[i]));
++    }
++    row->heavy_scale = heavy / 127;
++    row->heavy_sum   = 0;
++    for (int i = 0; i < ROUGH_HEAVY; i++) {
++        row->heavy[i] = heavy > 0 ? std::lrintf(x[rough.heavy[i]] * rough.step[i] * (127 / heavy)) : 0;
++        row->heavy_sum += row->heavy[i];
++    }
++}
++
++// rough scores of 16 words for R input rows
++template <int R>
++static void rough_block(const rough_matrix & rough, const uint8_t * block, const rough_row * const * rows, __m512 * scores) {
++    const __m512i masks[4] = { _mm512_set1_epi8(0x03), _mm512_set1_epi8(0x0c), _mm512_set1_epi8(0x30), _mm512_set1_epi8((char) 0xc0) };
++    __m512i sums[R][4];
++    #pragma GCC unroll 4
++    for (int r = 0; r < R; r++) {
++        #pragma GCC unroll 4
++        for (int p = 0; p < 4; p++) { sums[r][p] = _mm512_setzero_si512(); }
++    }
++    for (int64_t l = 0; l < rough.lines; l++) {
++        const uint8_t * line = block + l * 64;
++        _mm_prefetch((const char *) line + 6144, _MM_HINT_T0);
++        const __m512i weights = _mm512_load_si512(line);
++        #pragma GCC unroll 4
++        for (int p = 0; p < 4; p++) {
++            const __m512i w = _mm512_and_si512(weights, masks[p]);      // the 2 bits stay where they are, 4^p times as large
++            #pragma GCC unroll 4
++            for (int r = 0; r < R; r++) {
++                sums[r][p] = _mm512_dpbusd_epi32(sums[r][p], w, _mm512_set1_epi32(*(const int32_t *) (rows[r]->light() + l * 16 + p * 4)));
++            }
++        }
++    }
++    const uint8_t * heavy = block + rough.lines * 64;
++    const __m512 scales = _mm512_load_ps(heavy + ROUGH_HEAVY * 16);
++    #pragma GCC unroll 4
++    for (int r = 0; r < R; r++) {
++        const rough_row & row = *rows[r];
++        const __m512i light = _mm512_add_epi32(_mm512_add_epi32(sums[r][0], _mm512_srai_epi32(sums[r][1], 2)), _mm512_add_epi32(_mm512_srai_epi32(sums[r][2], 4), _mm512_srai_epi32(sums[r][3], 6)));
++        __m512i h[2] = { _mm512_set1_epi32(-128 * row.heavy_sum), _mm512_setzero_si512() };
++        #pragma GCC unroll 2
++        for (int i = 0; i < ROUGH_HEAVY / 4; i++) {
++            h[i % 2] = _mm512_dpbusd_epi32(h[i % 2], _mm512_load_si512(heavy + i * 64), _mm512_set1_epi32(*(const int32_t *) (row.heavy + i * 4)));
++        }
++        // the levels are -1.5, -0.5, 0.5 and 1.5, so this is twice the sum
++        const __m512 twice = _mm512_cvtepi32_ps(_mm512_sub_epi32(_mm512_add_epi32(light, light), _mm512_set1_epi32(3 * row.light_sum)));
++        __m512 score = _mm512_fmadd_ps(_mm512_cvtepi32_ps(_mm512_add_epi32(h[0], h[1])), _mm512_set1_ps(row.heavy_scale), _mm512_set1_ps(row.offset));
++        scores[r] = _mm512_fmadd_ps(_mm512_mul_ps(twice, scales), _mm512_set1_ps(0.5f * row.light_scale), score);
++    }
++}
++
++// Returns false if the rough copy is being built by another graph at the moment, then nothing was computed
++static bool compute_rough(const ggml_compute_params * params, const ggml_tensor * node) {
++    const ggml_tensor * matrix = node->src[0], * input = node->src[1];
++    const int     ith = params->ith, nth = params->nth;
++    const int64_t n = matrix->ne[0], words = matrix->ne[1], n_rows = input->ne[1];
++
++    // the memory: a pointer to the rough copy, input rows for both steps, a histogram per thread and row, a threshold per row
++    char * work = (char *) GGML_PAD((uintptr_t) params->wdata, 64);
++    const prepared_rows exact(work, n, n_rows);
++    work += prepared_rows::bytes(n, n_rows);
++    auto ** shared = (rough_matrix **) work;
++    work += 64;
++    char * rough_rows = work;
++    work += n_rows * rough_row::size(n);
++    uint32_t * histograms = (uint32_t *) work;
++    work += nth * n_rows * ROUGH_BUCKETS * sizeof(uint32_t);
++    float * thresholds = (float *) work;
++    GGML_ASSERT((char *) params->wdata + params->wsize >= (char *) (thresholds + n_rows));
++
++    static thread_local std::shared_ptr<rough_matrix> held;     // by thread 0, so that the copy stays while it is used
++    bool build = false;
++    if (ith == 0) {
++        std::lock_guard<std::mutex> guard(rough_lock);
++        auto & entry = rough_matrices[matrix->data];
++        build = !entry;
++        if (build) {
++            entry = std::make_shared<rough_matrix>();
++        }
++        held = entry;
++        shared[0] = build || entry->ready ? entry.get() : nullptr;
++        shared[1] = build ? entry.get() : nullptr;
++        ggml_threadpool_chunk_set(params->threadpool, nth);
++    }
++    ggml_barrier(params->threadpool);
++    if (!shared[0]) {
++        return false;
++    }
++    if (shared[1]) {
++        const ggml_tensor * norm = input->op == GGML_OP_MUL ? input->src[1] : nullptr;
++        const bool usable = norm && norm->type == GGML_TYPE_F32 && ggml_nelements(norm) == n && ggml_is_contiguous(norm);
++        rough_build(params, *shared[0], matrix, usable ? (const float *) norm->data : nullptr);
++    }
++    const rough_matrix & rough = *shared[0];
++
++    for (int64_t r = ith; r < n_rows; r += nth) {
++        const float * x = (const float *) ((const char *) input->data + r * input->nb[1]);
++        exact.set(x, r, false, true);
++        prepare_rough_row(rough, x, (rough_row *) (rough_rows + r * rough_row::size(n)));
++    }
++    ggml_barrier(params->threadpool);
++
++    // step 1: rough scores, and how many words have which score
++    const rough_row * rows[FEW_TOKENS];
++    float * out[FEW_TOKENS];
++    for (int64_t r = 0; r < n_rows; r++) {
++        rows[r] = (const rough_row *) (rough_rows + r * rough_row::size(n));
++        out[r]  = (float *) ((char *) node->data + r * node->nb[1]);
++    }
++    uint32_t * mine = histograms + ith * n_rows * ROUGH_BUCKETS;
++    memset(mine, 0, n_rows * ROUGH_BUCKETS * sizeof(uint32_t));
++    const int64_t blocks = words / 16, piece = std::max<int64_t>(1, blocks / (8 * nth));
++    for (int64_t at = ith; at * piece < blocks; at = ggml_threadpool_chunk_add(params->threadpool, 1)) {
++        for (int64_t b = at * piece; b < std::min(blocks, (at + 1) * piece); b++) {
++            const uint8_t * block = rough.data + b * rough.block_size;
++            __m512 scores[FEW_TOKENS];
++            int64_t r = 0;
++            for (; r + 4 <= n_rows; r += 4) { rough_block<4>(rough, block, rows + r, scores + r); }
++            switch (n_rows - r) {
++                case 3: rough_block<3>(rough, block, rows + r, scores + r); break;
++                case 2: rough_block<2>(rough, block, rows + r, scores + r); break;
++                case 1: rough_block<1>(rough, block, rows + r, scores + r); break;
++            }
++            for (r = 0; r < n_rows; r++) {
++                _mm512_storeu_ps(out[r] + b * 16, scores[r]);
++                alignas(64) int32_t bucket[16];
++                const __m512i i = _mm512_cvttps_epi32(_mm512_mul_ps(_mm512_add_ps(scores[r], _mm512_set1_ps(64)), _mm512_set1_ps(16)));
++                _mm512_store_si512(bucket, _mm512_max_epi32(_mm512_min_epi32(i, _mm512_set1_epi32(ROUGH_BUCKETS - 1)), _mm512_setzero_si512()));
++                for (int w = 0; w < 16; w++) {
++                    mine[r * ROUGH_BUCKETS + bucket[w]]++;
++                }
++            }
++        }
++    }
++    ggml_barrier(params->threadpool);
++    if (ith == 0) {
++        for (int64_t r = 0; r < n_rows; r++) {
++            int64_t counts[ROUGH_BUCKETS] = {};
++            int     best = 0;
++            for (int b = 0; b < ROUGH_BUCKETS; b++) {
++                for (int t = 0; t < nth; t++) { counts[b] += histograms[(t * n_rows + r) * ROUGH_BUCKETS + b]; }
++                best = counts[b] ? b : best;
++            }
++            const auto mass = [&](int b) { return counts[b] * std::exp((b - best) / 16.0); };
++            double outside = 0;
++            for (int b = 0; b <= best; b++) { outside += mass(b); }
++            const double allowed = outside * rough_share();
++            int64_t exact_words = 0;
++            int     b           = best + 1;     // words from this bucket on get exact scores
++            while (b > 1 && (exact_words < ROUGH_MIN_EXACT || (outside > allowed && exact_words + counts[b - 1] <= ROUGH_MAX_EXACT))) {
++                b--;
++                exact_words += counts[b];
++                outside     -= mass(b);
++            }
++            thresholds[r] = b / 16.0f - 64;
++        }
++        ggml_threadpool_chunk_set(params->threadpool, nth);
++    }
++    ggml_barrier(params->threadpool);
++
++    // step 2: exact scores for the best words, 8 neighbours at a time
++    constexpr int64_t AT_ONCE = 1024;
++    for (int64_t at = ith; at * AT_ONCE < words; at = ggml_threadpool_chunk_add(params->threadpool, 1)) {
++        for (int64_t w = at * AT_ONCE; w < std::min(words, (at + 1) * AT_ONCE); w += 8) {
++            const void * in[FEW_TOKENS];
++            float * to[FEW_TOKENS];
++            int hits = 0;
++            for (int64_t r = 0; r < n_rows; r++) {
++                if (_mm256_cmp_ps_mask(_mm256_loadu_ps(out[r] + w), _mm256_set1_ps(thresholds[r]), _CMP_GE_OQ)) {
++                    in[hits]   = exact.get(matrix, r);
++                    to[hits++] = out[r] + w;
++                }
++            }
++            if (hits) {
++                ggml_cpu_multiply_rows(matrix->type, n, to, (const char *) matrix->data + w * matrix->nb[1], in, hits, 8);
++            }
++        }
++    }
++    return true;
++}
++
++}  // namespace ggml::cpu::repack
 diff --git a/ggml/src/ggml.c b/ggml/src/ggml.c
 index 741da34..a51136f 100644
 --- a/ggml/src/ggml.c
