@@ -1,0 +1,87 @@
+[worker 5.3 min] start: 12 fast-start/load_test.py
+[start 0.3 s] engine unpacked
+[start 31.1 s] model in memory, 22.5 GB
+[start 40.2 s] model on the cards
+[start 65.8 s] n-gram table in memory, 21.8 GB: ready
+$ free -m; cat /sys/fs/cgroup/memory.current; grep -c memfd:model /proc/$(pgrep -o ninfer-serve)/maps 
+total        used        free      shared  buff/cache   available
+Mem:           32098       27219        4030       20818       22083        4878
+Swap:              0           0           0
+27583242240
+0
+   prefill 512 {'prompt_tokens': 626, 'prefill_tok_s': 1042.73, 'ttft_s': 0.6}
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1347.92, 'ttft_s': 3.27}
+   decode code {'decode_tok_s': 71.78, 'generated': 512, 'draft_acceptance': None}
+   decode prose {'decode_tok_s': 71.47, 'generated': 512, 'draft_acceptance': None}
+   decode chat {'decode_tok_s': 70.97, 'generated': 512, 'draft_acceptance': None}
+   parallel 2 {'total_tok_s': 112.62, 'per_request_tok_s': 58.27, 'ttft_s': 0.23}
+   text code '```python\n"""LRU Cache with TTL and thread safety."""\n\nimport time\nimport threading\nfrom collections import OrderedDict\n'
+   text prose "# The Letter\n\nThe bottle came in with the tide's last breath, lodged among the kelp and bladderwrack at the base of the "
+   text chat '# Two-Day Lisbon Plan with Kids\n\n## Saturday — Belém & Waterfront\n\n**Morning (9:30–13:00)**\nStart at **Pastéis de Belém*'
+   memory [14415, 13787] [14417, 13789] startup 66.1
+[start 102.1 s] server ended with 0
+[2026-12-23 16:00:18.972] [warning] ninfer-serve: ECC is ENABLED on Tesla T4: GDDR6X stores ECC checksums in VRAM, costing ~6.25% of capacity (23,028 vs 24,564 MiB on a 24 GB card) and ~12% of memory bandwidth (measured 803 vs 902 GB/s on an RTX 3090 Ti). KV c
+2026-12-23 16:00:19.406  INFO  engine | peer access: every pair of devices reads peer memory
+2026-12-23 16:00:19.428  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 16:00:19.496  DEBUG planning runtime
+2026-12-23 16:00:20.312  INFO  loading weights | 20.8 GiB
+2026-12-23 16:00:24.172  INFO  weights ready | 20.8 GiB | 3.9s | 5.38 GiB/s
+2026-12-23 16:00:24.182  DEBUG runtime planned | 4.7s
+2026-12-23 16:00:24.211  DEBUG frontend ready | 29.0 ms
+2026-12-23 16:00:24.211  DEBUG initializing runtime
+2026-12-23 16:00:25.450  DEBUG runtime initialized | 1.2s
+2026-12-23 16:00:26.815  INFO  CUDA graphs ready | 1.4s
+2026-12-23 16:00:26.815  INFO  engine | Qwen4-35B-A3B: 1 stage(s), prompt chunks of 1024 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table read from its table artifact, row cache capacity 0 MiB, state 5147 MiB, snapshots 248 MiB,
+2026-12-23 16:00:26.953  INFO  engine ready | qwen4-35b-a3b | total 8.0s | weights 20.8 GiB | CUDA sync auto | driver native Linux
+2026-12-23 16:00:26.953  INFO  capacity | KV 401,408 tokens, int8, explicit | pages 0/0 | runtime 6.15 GiB | free 506.8 MiB
+2026-12-23 16:00:26.953  INFO  device 0 | weights 10.6 GiB | state 2.51 GiB | workspace 691.3 MiB
+2026-12-23 16:00:26.953  INFO  device 1 | weights 10.2 GiB | state 2.51 GiB | workspace 464.7 MiB
+2026-12-23 16:00:26.953  DEBUG memory ledger | after weights 3.88 GiB | after startup 506.8 MiB | headroom 0 B | slack 0 B | CUDA graphs 0 B allowed, 0 B used
+[start 0.3 s] engine unpacked
+[start 31.8 s] model in memory, 22.5 GB
+[start 41.6 s] model on the cards
+[start 67.7 s] n-gram table in memory, 21.8 GB: ready
+$ free -m; cat /sys/fs/cgroup/memory.current; grep -c memfd:model /proc/$(pgrep -o ninfer-serve)/maps 
+total        used        free      shared  buff/cache   available
+Mem:           32098       27675        3565       20818       22093        4423
+Swap:              0           0           0
+27995828224
+0
+   prefill 512 {'prompt_tokens': 626, 'prefill_tok_s': 1049.3, 'ttft_s': 0.6}
+   prefill 4096 {'prompt_tokens': 4408, 'prefill_tok_s': 1307.47, 'ttft_s': 3.37}
+   decode code {'decode_tok_s': 151.24, 'generated': 512, 'draft_acceptance': 0.621}
+   decode prose {'decode_tok_s': 73.99, 'generated': 512, 'draft_acceptance': 0.123}
+   decode chat {'decode_tok_s': 74.57, 'generated': 512, 'draft_acceptance': 0.136}
+   parallel 2 {'total_tok_s': 112.16, 'per_request_tok_s': 73.45, 'ttft_s': 0.25}
+   text code '```python\n"""LRU Cache with TTL and thread safety."""\n\nimport time\nimport threading\nfrom collections import OrderedDict\n'
+   text prose '# The Letter\n\nThe bottle arrived on a Tuesday morning, wedged between two kelp-wrapped rocks below the eastern cliff fac'
+   text chat '# Two-Day Lisbon Plan with Kids\n\n## Saturday — Belém & Waterfront\n\n**Morning (9:30–13:00)**\nTake Tram 15 or Uber (~20 mi'
+   memory [14465, 13735] [14467, 13737] startup 67.9
+[start 99.8 s] server ended with 0
+[2026-12-23 16:02:01.936] [warning] ninfer-serve: ECC is ENABLED on Tesla T4: GDDR6X stores ECC checksums in VRAM, costing ~6.25% of capacity (23,028 vs 24,564 MiB on a 24 GB card) and ~12% of memory bandwidth (measured 803 vs 902 GB/s on an RTX 3090 Ti). KV c
+2026-12-23 16:02:02.378  INFO  engine | peer access: every pair of devices reads peer memory
+2026-12-23 16:02:02.398  WARN  engine | Qwen4-35B-A3B: n-gram table gguf_q8_0, sha256 3d2a20b504be4f7f..., in place of the bf16 table the model names, sha256 e777baa9cd999d82...; its hash constants and geometry match the model's, its values are not checked
+2026-12-23 16:02:02.450  DEBUG planning runtime
+2026-12-23 16:02:03.280  INFO  loading weights | 21.3 GiB
+2026-12-23 16:02:07.413  INFO  weights ready | 21.3 GiB | 4.1s | 5.14 GiB/s
+2026-12-23 16:02:07.424  DEBUG runtime planned | 5.0s
+2026-12-23 16:02:07.429  DEBUG frontend ready | 4.47 ms
+2026-12-23 16:02:07.429  DEBUG initializing runtime
+2026-12-23 16:02:08.649  DEBUG runtime initialized | 1.2s
+2026-12-23 16:02:10.438  INFO  CUDA graphs ready | 1.8s
+2026-12-23 16:02:10.438  INFO  engine | Qwen4-35B-A3B: 1 stage(s), prompt chunks of 1024 tokens, peer-prefill span cap 0 chunk(s), experts in device memory, n-gram table read from its table artifact, row cache capacity 0 MiB, state 4654 MiB, snapshots 288 MiB,
+2026-12-23 16:02:10.438  INFO  engine | Qwen4-35B-A3B: DFlash2 speculative decoding, 6 drafts a round
+2026-12-23 16:02:10.438  INFO  engine | Qwen4-35B-A3B drafts with its DFlash2 drafter only; n-gram copy proposals (--ngram-draft-tokens) are not available for it
+2026-12-23 16:02:10.575  INFO  engine ready | qwen4-35b-a3b | total 8.6s | weights 21.0 GiB | CUDA sync auto | driver native Linux
+2026-12-23 16:02:10.575  INFO  capacity | KV 360,448 tokens, int8, explicit | pages 0/0 | runtime 5.67 GiB | free 462.8 MiB
+2026-12-23 16:02:10.575  INFO  device 0 | weights 10.7 GiB | state 2.28 GiB | workspace 698.0 MiB
+2026-12-23 16:02:10.575  INFO  device 1 | weights 10.3 GiB | state 2.26 GiB | workspace 451.1 MiB
+2026-12-23 16:02:10.575  DEBUG memory ledger | after weights 3.74 GiB | after startup 462.8 MiB | headroom 0 B | slack 0 B | CUDA graphs 0 B allowed, 0 B used
+[worker 8.7 min] end: 12 fast-start/load_test.py -> 0
+$ du -sh /tmp /dev/shm; free -g 
+1.9G	/tmp
+0	/dev/shm
+               total        used        free      shared  buff/cache   available
+Mem:              31           1          29           0           1          30
+Swap:              0           0           0 
+
