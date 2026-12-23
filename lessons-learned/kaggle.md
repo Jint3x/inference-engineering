@@ -5,9 +5,8 @@ Run names are explained in [runs.md](runs.md).
 ## T4 x2 runs start after 21 to 31 minutes in the queue
 
 CPU runs start in about 4 seconds, T4 x2 runs do not. On 2026-12-23 ten runs were cancelled after 5 to 10 minutes and
-none had started. All nine that were left alone started: `qwen4-p2-worker` v4 to v8, `qwen4-p1-run1` v3,
-`qwen4-p1-worker` v1 and the two agent runs on Qwen4. The waits in the afternoon (27 to 31 minutes) were a little longer
-than in the morning (21 to 26).
+none had started. All ten that were left alone started: `qwen4-p2-worker` v4 to v8, `qwen4-p1-run1` v3,
+`qwen4-p1-worker` v1 and the three agent runs on Qwen4.
 
 - **Do:** wait 40 minutes before calling a run stuck. Other users report hours, so this can change.
 - **Don't bother with:** an older container image, or leaving out the accelerator setting. Runs with and without it
