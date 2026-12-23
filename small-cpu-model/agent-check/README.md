@@ -48,7 +48,7 @@ Both passes together, by kind:
 
 - MiniCPM5 and LFM3 are level on tasks and time. LFM3 decodes twice as fast but writes twice as many tokens. Coding
   separates them.
-- Nanbeige takes about three to four times as long as MiniCPM5 and solves no more.
+- Nanbeige takes 2.6 and 4.3 times as long as MiniCPM5 and solves no more.
 - 20 tasks and two passes are few: a gap of one or two tasks means nothing.
 
 What to know about these runs:
