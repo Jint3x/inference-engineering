@@ -8,8 +8,8 @@ The workflow for agent runs, agreed on 2026-12-23. Change this file when somethi
 | 2. Run agents | one notebook is one job: 2 medium tasks at the same time, one per OpenCode agent, about 200,000 tokens of context each, then it ends | tested on CPU notebooks, not yet with Qwen4 |
 | 3. Save | every trace to a private Kaggle dataset, every 3 minutes and at the end | works on Kaggle |
 | 4. Download | `traces.py fetch RUN` compares every file with its checksum | works |
-| 5. Upload to Hugging Face | not built, needs the dataset's name and layout | open |
-| 6. Delete from Kaggle | `traces.py delete RUN --hf OWNER/DATASET`, only after Hugging Face has the same files | the checks work, but the relay does not allow the delete call yet |
+| 5. Put on the trace page | `traces.py publish RUN` converts the traces and sends them to a private Hugging Face Space | converting works, sending waits for a token |
+| 6. Delete from Kaggle | `traces.py delete RUN`, only once the raw files are in project storage and the page shows every trace | the checks work offline, but the relay does not allow the delete call yet |
 
 ## 1. The model server
 
@@ -58,6 +58,7 @@ All of them are made and checked in `names.py`. Lowercase letters, numbers and d
 | Trace | task_agent_try | `fix-date-parser_a1_t1.jsonl` |
 | Settings | the same in every run | `run.json` |
 | Checksums (SHA-256) | the same in every run | `checksums.txt` |
+| Id on the trace page | run_trace | `20261224-0930_qwen4-35b-q4ks_opencode_pyfix_c1_fix-date-parser_a1_t1` |
 
 - Kaggle allows 50 characters. With this model and harness, the name of a task set can have 9.
 - Kaggle's dataset has the run's name with dashes in place of underscores. The exact name is in `run.json`.
@@ -87,16 +88,44 @@ What is left when a run does not end well:
 
 ## 4 to 6. Bringing traces home
 
-Use the Python that has the kaggle package:
+Use the Python that has the kaggle package, and add what the page needs once:
 
 ```
 PY=$(uv tool dir)/kaggle/bin/python
+uv pip install --python $PY huggingface_hub inspect-ai
+export TRACE_PAGE=OWNER/SPACE  # its name is in the project's notes, because the page is private
 $PY traces.py list
-$PY traces.py fetch RUN                          # to /mnt/project-files/agent-traces/RUN/
-$PY traces.py delete RUN --hf OWNER/DATASET      # cannot be undone
+$PY traces.py fetch RUN        # to /mnt/project-files/agent-traces/RUN/
+$PY traces.py publish RUN      # convert, look for keys, send, compare
+$PY traces.py delete RUN       # cannot be undone
 ```
 
-`delete` expects the files in a folder named like the run on Hugging Face, and reads them back from there before it deletes.
+### On the trace page
+
+`page_format.py` makes one page run from each trace. To look at the result without sending it: `page_format.py RUN_FOLDER TARGET_FOLDER`.
+
+| Page | From |
+|---|---|
+| experiment, case, repeat | task set, task, try |
+| status completed | the agent ended by itself, whether or not it solved the task |
+| status limit | stopped at the time limit |
+| status failed | OpenCode ended with an error |
+| status stopped | the trace has no end, because the notebook was stopped or died |
+| tokens | sums over all requests. `input` is what the server read anew, `cache_read` what it still knew |
+| notes | settings from `run.json` and the checksum of the raw trace |
+
+- The same id replaces the run on the page. Removed runs stay in the Space's history, so nothing secret may go up.
+  `publish` stops if a trace contains something shaped like a key. The page's own script checks again.
+- Not checked against the page yet, because it is private: how it wants the fields of `model_error`, `tokens` and `scores`,
+  and where it keeps its runs. `check` looks through all JSON files in the Space's `data/` folder for the ids.
+
+### Before deleting
+
+The page holds converted runs, so its files can't be the same as Kaggle's. `delete` checks two things instead:
+
+1. The raw files in project storage have the same checksums as those on Kaggle. They stay there.
+2. Every trace is on the page, and each field equals a fresh conversion of the raw file.
+
 For a run that ended badly, add `--ended-badly`: it never reported its end, so make sure that its notebook is over.
 Traces never go to this repository, because it is public.
 
@@ -104,6 +133,8 @@ Traces never go to this repository, because it is public.
 and traces left in the output of a run that ended badly, can only be deleted on Kaggle's website.
 
 ## Test it
+
+`python3 test_traces.py` tests the page format and the checks before deleting, offline.
 
 `python3 build_test.py limits|dies|kaggle FOLDER` writes a CPU notebook with a stand-in for the model. All three ran on
 2026-12-23: a task that never ends was stopped at its limit and the job ended by itself after 109 seconds, a killed notebook

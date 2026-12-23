@@ -1,20 +1,28 @@
-"""Bring traces home from Kaggle. Run with a Python that has the kaggle package.
+"""Bring traces home from Kaggle and put them on the trace page. Run with a Python that has the kaggle package.
 
     traces.py list
-    traces.py fetch RUN [--to FOLDER]             download a run and compare every file with its checksum
-    traces.py delete RUN --hf OWNER/DATASET       delete a run from Kaggle, once Hugging Face has the same files
+    traces.py fetch RUN         download a run to FOLDER/RUN and compare every file with its checksum
+    traces.py publish RUN       convert the run's traces and send them to the trace page
+    traces.py check RUN         compare the trace page with the traces in FOLDER/RUN
+    traces.py delete RUN        delete a run from Kaggle, once its traces are safe
 
-`fetch` also takes runs that are still going or ended badly, and says so. `delete` cannot be undone. It refuses unless the
-run is over and every file listed in Kaggle's checksums.txt is on Hugging Face in the folder RUN/ with the same content.
-It reads the files back from there. A private Hugging Face dataset needs HF_TOKEN.
+FOLDER is the project's storage, or the one given with --folder. `fetch` also takes runs that are still going or ended
+badly, and says so. `publish` replaces what the page has under the same ids. `delete` cannot be undone. It refuses unless
+the run is over, FOLDER/RUN holds the same files as Kaggle, and the page shows every trace exactly as it converts from them.
+
+The last three need huggingface_hub and inspect-ai in the same Python, the name of the page in TRACE_PAGE, and access to it:
+a token in HF_TOKEN, or one that is added to requests on their way out.
 """
-import argparse, hashlib, json, os, re, shutil, sys, tarfile, tempfile, urllib.error, urllib.request
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 
 from names import CHECKSUMS, PACKAGE, RUN, SETTINGS, dataset_name
+from page_format import convert_run, secrets_in, write_runs
 
 OWNER = "jint3x"
 FOLDER = Path("/mnt/project-files/agent-traces")
+PAGE = os.environ.get("TRACE_PAGE", "")  # OWNER/SPACE. The page is private, so its name is not in this public repository.
+PAGE_TOOLS = ["traces.py", "inspect_logs.py", "index.html", "README.md"]
 
 
 def connect():
@@ -33,6 +41,11 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def changed_files(folder, sums):
+    """Files that are missing in `folder` or differ from their checksums."""
+    return [name for name, value in sums.items() if not (folder / name).is_file() or digest(folder / name) != value]
+
+
 def download(api, run, target):
     """Unpack a run into `target` and check it. Returns its settings and checksums."""
     with tempfile.TemporaryDirectory() as raw:
@@ -48,8 +61,7 @@ def download(api, run, target):
                     shutil.copy(path, target)
         shutil.copy(next(raw.rglob(CHECKSUMS)), target)
     sums = read_checksums(target)
-    wrong = [name for name, value in sums.items() if not (target / name).is_file() or digest(target / name) != value]
-    if wrong:
+    if wrong := changed_files(target, sums):
         raise SystemExit(f"{run}: missing or changed: {', '.join(wrong)}. Nothing was saved or deleted, try again in a minute.")
     settings = json.loads((target / SETTINGS).read_text())
     if settings["run"] != run:
@@ -80,54 +92,104 @@ def fetch(api, run, folder):
     print(f"{target}: {len(sums)} files, all checksums match. The run is {settings['state']}, uploaded {settings['uploaded']}.")
 
 
-def on_hugging_face(repository, run, name):
-    """The checksum of a file on Hugging Face, or None if it is not there."""
-    request = urllib.request.Request(f"https://huggingface.co/datasets/{repository}/resolve/main/{run}/{name}")
-    if token := os.environ.get("HF_TOKEN"):
-        request.add_unredirected_header("Authorization", f"Bearer {token}")
+def page_environment():
+    """The Hugging Face tools want a token before they start. If the real one is added on the way out, any text will do."""
+    return {**os.environ, "HF_TOKEN": os.environ.get("HF_TOKEN") or "hf_" + "x" * 34}
+
+
+def download_page(target, *patterns):
+    if not PAGE:
+        raise SystemExit("Set TRACE_PAGE to the trace page's Space, as OWNER/SPACE.")
+    from huggingface_hub import snapshot_download
+    from huggingface_hub.errors import RepositoryNotFoundError
     try:
-        with urllib.request.urlopen(request, timeout=120) as reply:
-            return hashlib.file_digest(reply, "sha256").hexdigest()
-    except urllib.error.HTTPError as error:
-        if error.code == 404:
-            return None
-        raise SystemExit(f"Hugging Face answered {error.code} for {run}/{name}. Nothing was deleted.")
+        snapshot_download(PAGE, repo_type="space", local_dir=target, allow_patterns=patterns, token=page_environment()["HF_TOKEN"])
+    except RepositoryNotFoundError:  # also the answer for a private page without a valid token
+        raise SystemExit(f"Hugging Face does not let us see {PAGE}. Is the token saved, and does it cover this Space?")
 
 
-def delete(api, run, repository, still_running=False):
+def publish(folder):
+    runs = convert_run(folder)
+    for run in runs:
+        if found := secrets_in(run):
+            raise SystemExit(f"{run['id']} contains a {' and a '.join(found)}. Nothing was sent.")
+    with tempfile.TemporaryDirectory() as work:
+        tools, converted = Path(work) / "trace-page", Path(work) / "runs"
+        write_runs(runs, converted)
+        download_page(tools, *PAGE_TOOLS)
+        subprocess.run([sys.executable, "traces.py", "publish", str(converted), "--space", PAGE], cwd=tools, check=True, env=page_environment())
+    print(f"{len(runs)} traces sent, now checking.")
+    check(folder)
+
+
+def runs_in(folder):
+    """All page runs in the JSON files of `folder`, by id, wherever the page keeps them."""
+    found = {}
+
+    def look(value):
+        if isinstance(value, dict) and "id" in value and "steps" in value:
+            found[value["id"]] = value
+        elif isinstance(value, (dict, list)):
+            for item in value.values() if isinstance(value, dict) else value:
+                look(item)
+
+    for path in folder.rglob("*.json"):
+        look(json.loads(path.read_text()))
+    return found
+
+
+def check(folder):
+    """Stop unless the page has every trace of `folder`, with each field as it converts from the raw file."""
+    with tempfile.TemporaryDirectory() as page:
+        download_page(page, "data/*")
+        shown = runs_in(Path(page))
+    runs = convert_run(folder)
+    for run in runs:
+        on_page = shown.get(run["id"])
+        if on_page is None:
+            raise SystemExit(f"{run['id']} is not on the page.")
+        if wrong := [field for field in run if on_page.get(field) != run[field]]:
+            raise SystemExit(f"{run['id']} is different on the page: {', '.join(wrong)}.")
+    print(f"{folder.name}: all {len(runs)} traces are on the page and match the raw files.")
+
+
+def delete(api, folder, still_running=False):
+    run = folder.name
     with tempfile.TemporaryDirectory() as fresh:
         settings, sums = download(api, run, Path(fresh))
     if settings["state"] == "running" and not still_running:
         raise SystemExit(f"{run} never reported its end. If the notebook is really over, add --ended-badly.")
-    missing = [name for name, value in sums.items() if on_hugging_face(repository, run, name) != value]
-    if missing:
-        raise SystemExit(f"not the same on Hugging Face: {', '.join(missing)}. Nothing was deleted.")
+    if wrong := changed_files(folder, sums):
+        raise SystemExit(f"not the same in {folder}: {', '.join(wrong)}. Fetch the run again. Nothing was deleted.")
+    check(folder)
     api.dataset_delete(OWNER, dataset_name(run), no_confirm=True)
-    print(f"{run}: {len(sums)} files checked on Hugging Face, deleted from Kaggle.")
+    print(f"{run}: {len(sums)} files checked in {folder}, deleted from Kaggle.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list")
-    for name in ("fetch", "delete"):
+    for name in ("fetch", "publish", "check", "delete"):
         command = commands.add_parser(name)
         command.add_argument("run")
-        if name == "fetch":
-            command.add_argument("--to", type=Path, default=FOLDER)
-        else:
-            command.add_argument("--hf", required=True)
+        command.add_argument("--folder", type=Path, default=FOLDER)
+        if name == "delete":
             command.add_argument("--ended-badly", action="store_true")
     options = parser.parse_args()
-    if options.command != "list" and not RUN.fullmatch(options.run):
-        sys.exit(f"{options.run} is not the name of a run")
-    api = connect()
     if options.command == "list":
-        list_runs(api)
-    elif options.command == "fetch":
-        fetch(api, options.run, options.to)
+        return list_runs(connect())
+    if not RUN.fullmatch(options.run):
+        sys.exit(f"{options.run} is not the name of a run")
+    folder = options.folder / options.run
+    if options.command == "fetch":
+        fetch(connect(), options.run, options.folder)
+    elif options.command == "publish":
+        publish(folder)
+    elif options.command == "check":
+        check(folder)
     else:
-        delete(api, options.run, options.hf, options.ended_badly)
+        delete(connect(), folder, options.ended_badly)
 
 
 if __name__ == "__main__":
