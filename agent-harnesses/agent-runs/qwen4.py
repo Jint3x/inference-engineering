@@ -42,6 +42,10 @@ def log_memory(path, server):
         try:
             rows = dict(line.split() for line in Path("/sys/fs/cgroup/memory.stat").read_text().splitlines())
             used = {name: round(int(rows[name]) / 1e9, 2) for name in ("anon", "shmem", "file")}
+            processes = subprocess.run(["ps", "-eo", "user,rss"], capture_output=True, text=True).stdout.splitlines()[1:]
+            for user, size in map(str.split, processes):
+                if user != "root":  # the agents
+                    used[user] = round(used.get(user, 0) + int(size) * 1024 / 1e9, 2)
             with open(path, "a") as log:
                 log.write(json.dumps({"time": round(time.time()), **used}) + "\n")
         except (OSError, KeyError, ValueError):

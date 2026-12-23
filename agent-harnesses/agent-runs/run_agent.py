@@ -3,8 +3,20 @@
 The model server and the notebook run as root, so an agent can neither stop them nor read the notebook's variables,
 which hold Kaggle tokens. The trace is written by the notebook, not by the agent, so the agent cannot change it.
 """
-import json, os, pwd, signal, subprocess, tempfile, time
+import json, os, pwd, shutil, signal, subprocess, tempfile, time
 from pathlib import Path
+
+
+PACKAGES = Path("/tmp/opencode-packages")
+
+
+def install_packages(binary):
+    """Install what OpenCode adds to every new home folder, once for all agents. If OpenCode does it, the first tool call
+    waits for more than a minute and OpenCode takes 1.5 GB of memory instead of 0.5."""
+    version = subprocess.run([str(binary), "--version"], capture_output=True, text=True, check=True).stdout.strip()
+    PACKAGES.mkdir(exist_ok=True)
+    (PACKAGES / "package.json").write_text(json.dumps({"dependencies": {"@opencode-ai/plugin": version}}))
+    subprocess.run(["npm", "install", "--silent", "--no-audit", "--no-fund"], cwd=PACKAGES, check=True, timeout=300)
 
 
 def create_user(name):
@@ -22,6 +34,9 @@ def configure(user, base_url, context, model=MODEL, sampling=None):
     """`model` is OpenCode's description of the model, `sampling` for example {"temperature": 1.0, "top_p": 0.95}."""
     folder = Path(user.pw_dir) / ".config/opencode"
     folder.mkdir(parents=True, exist_ok=True)
+    if not PACKAGES.is_dir():
+        raise RuntimeError("call install_packages first")
+    shutil.copytree(PACKAGES, folder, symlinks=True, dirs_exist_ok=True)
     (folder / "opencode.json").write_text(json.dumps({
         "$schema": "https://opencode.ai/config.json", "model": "local/local", "small_model": "local/local",
         "autoupdate": False, "share": "disabled",
@@ -87,7 +102,7 @@ def run_agent(name, binary, base_url, prompt, files, trace, seconds, context=327
     task.mkdir(exist_ok=True)
     subprocess.run(["chown", "-R", f"{name}:", user.pw_dir], check=True)
     environment, as_user = agent_environment(user), as_agent(user)
-    command = [*as_user, str(binary), "run", "--auto", "--thinking", "--format", "json", "--title", name, prompt]
+    command = [*as_user, str(binary), "run", "--auto", "--thinking", "--print-logs", "--log-level", "INFO", "--format", "json", "--title", name, prompt]
     with open(trace, "ab") as output, open(f"{trace}.err", "ab") as errors:
         began = time.time()
         output.write(json.dumps({"type": "start", "agent": name, "time": round(began), "limit_seconds": round(seconds), "prompt": prompt}).encode() + b"\n")

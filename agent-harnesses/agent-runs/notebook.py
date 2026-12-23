@@ -26,8 +26,10 @@ def main():
     sys.path.insert(0, str(WORK))
     import qwen4, tasks
     from names import run_name
+    from run_agent import install_packages
     from run_job import run_job
     opencode = install_opencode()
+    install_packages(opencode)
     run = run_name("qwen4-35b-q4ks", "opencode", JOB["task_set"], JOB["container"])
     print("RUN", run, flush=True)
     todo = [tasks.load(name, repeat) for name, repeat in JOB["tasks"]]

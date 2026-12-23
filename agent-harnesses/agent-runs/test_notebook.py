@@ -29,12 +29,14 @@ def main():
         (WORK / name).write_text(text)
     sys.path.insert(0, str(WORK))
     from names import run_name
+    from run_agent import install_packages
     from run_job import run_job
     with urllib.request.urlopen(OPENCODE, timeout=120) as reply:
         archive = tarfile.open(fileobj=io.BytesIO(reply.read()))
     binary = Path("/usr/local/bin/opencode")
     binary.write_bytes(archive.extractfile(max((m for m in archive if m.isfile()), key=lambda m: m.size)).read())
     binary.chmod(0o755)
+    install_packages(binary)
     run = run_name("stand-in", "opencode", f"test-{MODE}", 1)
     print("RUN", run, flush=True)
     if MODE == "dies":

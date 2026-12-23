@@ -4,12 +4,12 @@ The workflow for agent runs, agreed on 2026-12-23. Change this file when somethi
 
 | Step | How | State |
 |---|---|---|
-| 1. Serve the model | Qwen4-35B-A3B GSQ-RCO Q4_K_S on NInfer-all, one instance per T4 x2 container, two containers | speed measured; two windows of 200,000 tokens are calculated, not tried |
-| 2. Run agents | one notebook is one job: 2 medium tasks at the same time, one per OpenCode agent, about 200,000 tokens of context each, then it ends | tested on CPU notebooks, not yet with Qwen4 |
+| 1. Serve the model | Qwen4-35B-A3B GSQ-RCO Q4_K_S on NInfer-all, one instance per T4 x2 container, two containers | works, one agent used up to 29,000 tokens |
+| 2. Run agents | one notebook is one job: 2 medium tasks at the same time, one per OpenCode agent, 180,224 tokens of context each, then it ends | one agent works, two at once not yet |
 | 3. Save | every trace to a private Kaggle dataset, every 3 minutes and at the end | works on Kaggle |
 | 4. Download | `traces.py fetch RUN` compares every file with its checksum | works |
 | 5. Put on the trace page | `traces.py publish RUN` converts the traces and sends them to a private Hugging Face Space | works, first used on three runs on 2026-12-23 |
-| 6. Delete from Kaggle | `traces.py delete RUN`, only once the raw files are in project storage and the page shows every trace | the checks work offline, but the relay does not allow the delete call yet |
+| 6. Delete from Kaggle | `traces.py delete RUN`, only once the raw files are in project storage and the page shows every trace | works, used since 2026-12-23 |
 
 ## 1. The model server
 
@@ -33,6 +33,8 @@ The workflow for agent runs, agreed on 2026-12-23. Change this file when somethi
 - It can see that a model runs on the same machine, and it can call it.
 - The server takes about 26 of the 30 GB of RAM, so the agents have about 4 GB together, and they share the 4 CPU threads
   with it. If memory runs out, Linux ends a program of an agent first (`choom`). `memory.log` in each run shows the use.
+- **Install OpenCode's packages before the agents start** (`install_packages`). Otherwise OpenCode does it in every new home folder:
+  its first commands wait for more than a minute, and it takes 1.5 GB instead of 0.5. Two agents at once ran out of memory that way.
 - **No Docker, Podman, runc or udocker on Kaggle.** Kaggle ended a run seconds after such a test, for unknown reasons.
 
 Install tools while the model loads. That takes about 75 seconds against 11 minutes, see [setup-time](../setup-time/).
@@ -59,6 +61,15 @@ kaggle_run.py start FOLDER --accelerator NvidiaTeslaT4 --timeout 6300
 
 Each task gets its own agent. `:2` means the second try of that task. The notebook also needs the output of `qwen4-p2-engines`,
 which the builder attaches.
+
+### Results
+
+| Run | Agents | Task | Solved | Time | Requests | Tokens written | Speed |
+|---|---|---|---|---|---|---|---|
+| 20261223-1640 | 1 | `add-job-retries` | yes, 10 of 10 | 251 s, 92 of them waiting for the packages | 16 | 16,999 | mostly 110 to 160 tokens/s |
+| 20261223-1723 | 2 | both | no, out of memory | | | | |
+
+Tool calls worked in all 16 requests. After the first one, the server had 76 to 99.9% of each prompt in its cache.
 
 ### Hard stops
 
@@ -195,8 +206,7 @@ The page holds converted runs, so its files can't be the same as Kaggle's. `dele
 For a run that ended badly, add `--ended-badly`: it never reported its end, so make sure that its notebook is over.
 Traces never go to this repository, because it is public.
 
-**Still needed for deleting:** the relay has to allow `/v1/datasets.DatasetApiService/DeleteDataset`. Notebooks themselves,
-and traces left in the output of a run that ended badly, can only be deleted on Kaggle's website.
+Notebooks themselves, and traces left in the output of a run that ended badly, can only be deleted on Kaggle's website.
 
 ## Test it
 
