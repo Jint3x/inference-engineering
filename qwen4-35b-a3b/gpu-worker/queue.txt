@@ -1,3 +1,4 @@
 # <minutes allowed> <script> [arguments]
 12 fast-start/load_test.py
 4 fast-start/diagnose.py
+12 fast-start/load_test.py

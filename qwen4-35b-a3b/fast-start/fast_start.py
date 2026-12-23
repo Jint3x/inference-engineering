@@ -20,6 +20,7 @@ import signal
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import time
 import urllib.request
@@ -63,7 +64,9 @@ class MemoryFile:
         # Not in /dev/shm, which Kaggle limits to 14 GB.
         self.handle = os.memfd_create(name)
         os.ftruncate(self.handle, self.size)
-        self.path = f"/proc/{os.getpid()}/fd/{self.handle}"
+        # The engine accepts only names that end in .ninfer.
+        self.path = f"{tempfile.mkdtemp()}/{Path(address).name}"
+        os.symlink(f"/proc/{os.getpid()}/fd/{self.handle}", self.path)
 
     def size_online(self):
         head = subprocess.run(["curl", "-sSI", "--retry", "5", self.url], text=True, capture_output=True, check=True)
@@ -126,8 +129,7 @@ def server_environment():
 
 
 def server_command(model, table, options):
-    # Not "--ngram-io mmap": the engine goes through the whole table at its start, and reading the missing parts of
-    # a memory file through a mapping fills them with empty pages. That took more memory than Kaggle has.
+    # Not "--ngram-io mmap": reading the missing parts of a memory file through a mapping fills them with empty pages.
     return [f"{ENGINE}/ninfer/ninfer-serve", model.path, "--ngram-table", table.path, "--ngram-residency", "disk",
             "--ngram-io", "buffered", "--port", str(PORT), "--model-id", "m", *options]
 
@@ -148,13 +150,14 @@ def start(options):
     model, table = MemoryFile("model", MODEL), MemoryFile("table", TABLE)
     memory = int(Path("/sys/fs/cgroup/memory.max").read_text())
     early = max(memory - model.size - SERVER_MEMORY, PIECE)
-    model_dropped = threading.Event()
+    model_dropped, failed = threading.Event(), threading.Event()
 
     def fetch(piece):
         file, offset = piece
         if file is table and offset + PIECE > early:
             model_dropped.wait()
-        file.fetch(offset)
+        if not failed.is_set():
+            file.fetch(offset)
 
     with ThreadPoolExecutor(CONNECTIONS) as downloads, ThreadPoolExecutor(1) as other:
         engine = other.submit(unpack_engine)
@@ -177,6 +180,7 @@ def start(options):
             for download in rest:
                 download.result()
         except BaseException:
+            failed.set()
             downloads.shutdown(wait=False, cancel_futures=True)
             model_dropped.set()
             if server:

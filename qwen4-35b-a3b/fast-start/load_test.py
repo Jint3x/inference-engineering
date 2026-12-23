@@ -71,6 +71,7 @@ def main():
             run(name, copies, options, long_text)
         except Exception as error:
             say(f"{name} failed: {error!r}")
+            shell(f"tail -25 {log}; tail -20 memory.log")
         if log.exists():
             lines = [line[:260] for line in log.read_text(errors="replace").splitlines()
                      if re.search("loading|ready|n-gram|capacity|weights|memory|runtime|drafts", line)]
