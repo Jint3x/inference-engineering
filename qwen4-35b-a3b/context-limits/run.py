@@ -1,75 +1,111 @@
-"""Check a calculated context size: the largest windows that start, and what happens past the limit.
+"""Two agents at once with a window of 200,000 tokens each: does it fit, and how fast is it?
 
-Q4_K_S on two T4 cards with NInfer-all. Nothing is filled with text: the engine reserves the whole
-window of every request when it starts, so a server that starts has the memory it needs for them.
+Q4_K_S on two T4 cards with NInfer-all. The engine reserves the whole window of every request when it
+starts, so a server that starts has the memory it needs, and nothing has to be filled to find out.
 Run ../ninfer-all/run.py first in the same session: it downloads the engine and the models.
 """
 
+import glob
 import json
+import os
 import re
+import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
-from bench_client import fetch_long_text, gpu_memory
-from server_runs import MODELS, RESULTS, Server, save, say
+from bench_client import DECODE_PROMPTS, fetch_long_text, gpu_memory, public, request
+from server_runs import MODELS, RESULTS, Server, save, say, shell
 
 ENVIRONMENT = {"LD_LIBRARY_PATH": "/tmp/eng/deb13/usr/lib/x86_64-linux-gnu"}
-TENSOR = ["--devices", "0,1", "--tensor-parallel"]
-LAYERS = ["--devices", "0,1", "--prefill-chunk", "1024"]
-NONE = ["--spec", "none"]
-MTP = ["--spec", "mtp", "--draft-tokens", "3", "--draft-min-p", "0.5"]
-MODEL_LIMIT = 1_048_576
-# Name, options, requests at once, calculated window of each request.
-CHECKS = [
-    ("tensor-mtp3", TENSOR + MTP, 4, 72_000),
-    ("tensor-none", TENSOR + NONE, 4, 105_000),
-    ("layers-none", LAYERS + NONE, 4, 180_000),
-    ("tensor-none", TENSOR + NONE, 8, 48_000),
-    ("tensor-none", TENSOR + NONE, 1, 450_000),
-]
+WINDOW = 196 * 1024
+AGENTS = 2
+SMALLER_STEPS = [["--prefill-chunk", "1024"], ["--prefill-chunk", "512"]]
+# Name -> drafting options, ways to fit the window from fastest to smallest, tokens read before answering.
+SETUPS = {
+    "none": (["--spec", "none"], [[], *SMALLER_STEPS], [2_000, 32_000, 100_000]),
+    "dflash6": (["--spec", "dflash2", "--draft-tokens", "6", "--draft-min-p", "0.6"], [[], *SMALLER_STEPS],
+                [2_000, 32_000, 100_000]),
+    "mtp3": (["--spec", "mtp", "--draft-tokens", "3", "--draft-min-p", "0.5"], [[], *SMALLER_STEPS],
+             [2_000, 32_000]),
+}
+SECOND_TURN = "Add type hints and a docstring to every function, and write out the complete module again."
 
 
-def start(name, arguments, window, lanes):
+def start(name, window, options, table="disk"):
     server = Server(name, [
         "/tmp/eng/ninfer/ninfer-serve", f"{MODELS}/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer",
-        "--ngram-table", f"{MODELS}/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer", "--kv-dtype", "int8",
-        "--no-prefix-reuse", "--port", "8080", "--model-id", "m", "--log-level", "debug",
-        "--max-context", str(window), "--max-concurrency", str(lanes), *arguments], 8080, ENVIRONMENT)
+        "--ngram-table", f"{MODELS}/Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer", "--ngram-residency", table,
+        "--devices", "0,1", "--tensor-parallel", "--kv-dtype", "int8", "--port", "8080", "--model-id", "m",
+        "--log-level", "debug", "--max-context", str(window), "--max-concurrency", str(AGENTS), *options],
+        8080, ENVIRONMENT)
     try:
-        server.wait(240)
+        server.wait(420)
+        started = True
     except RuntimeError:
         server.stop()
-        return server, False
-    return server, True
+        started = False
+    lines = re.findall(r"prompt chunks of \d+|state \d+ MiB, snapshots \d+ MiB, workspace \d+ MiB"
+                       r"|after startup [\d.]+ \w+|(?:ERROR|error).*", server.log_tail(200_000))
+    say(name, "started" if started else "FAILED", options, gpu_memory() if started else "", lines[:5])
+    return server, {"options": options, "started": started, "engine": lines[:8],
+                    "gpu_mib": gpu_memory() if started else None}
 
 
-def fits(name, arguments, window, lanes):
-    server, started = start(f"{name}-{lanes}x{window}", arguments, window, lanes)
-    engine = re.findall(r"state \d+ MiB, snapshots \d+ MiB, workspace \d+ MiB|after startup [\d.]+ \w+|ERROR .*",
-                        server.log_tail(200_000))
-    entry = {"window": window, "started": started, "gpu_mib": gpu_memory() if started else None, "engine": engine}
-    server.stop()
-    RESULTS["runs"].setdefault(f"{name} x{lanes}", []).append(entry)
-    save()
-    print("  ", window, "starts" if started else "fails", entry["gpu_mib"], engine[:4], flush=True)
-    return started
+def fit(name, drafting, steps):
+    """Return the first options that start with the full window, trying them with the table on disk."""
+    tries = RESULTS["runs"].setdefault("fit", {})[name] = []
+    for step in steps:
+        for reuse in (["--host-cache-mib", "4096"], ["--no-prefix-reuse"]):
+            began = time.time()
+            server, entry = start(f"fit-{name}", WINDOW, drafting + step + reuse)
+            server.stop()
+            tries.append(entry)
+            save()
+            if entry["started"]:
+                return drafting + step + reuse
+            if time.time() - began > 5:  # Too little memory. A refused option fails at once.
+                break
+    return None
 
 
-def largest_window(name, arguments, lanes, window):
-    low, high = 0, MODEL_LIMIT + 1
-    while high - low > 0.07 * high and high > 8192:
-        window = min(window // 1024 * 1024, MODEL_LIMIT)
-        if fits(name, arguments, window, lanes):
-            low = window
-        else:
-            high = window
-        if low == 0:
-            window = int(high * 0.88)
-        elif high > MODEL_LIMIT:
-            window = int(low * 1.12)
-        else:
-            window = (low + high) // 2
-    return low
+def source_code():
+    """Python's own library as the code base that the agents have read."""
+    folder = os.path.dirname(os.__file__)
+    paths = sorted(glob.glob(f"{folder}/*.py") + glob.glob(f"{folder}/[a-s]*/*.py"))
+    text = []
+    for path in paths:
+        if "/site-packages/" not in path and "/dist-packages/" not in path:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                text.append(f"# File: {os.path.relpath(path, folder)}\n{handle.read()}")
+    return "\n\n".join(text)
+
+
+def together(base, chats):
+    """One turn of every chat at the same time."""
+    began = time.perf_counter()
+    with ThreadPoolExecutor(len(chats)) as pool:
+        rows = list(pool.map(lambda chat: request(base, "", 512, {"messages": chat}), chats))
+    result = {"prompt_tokens": [row["prompt_tokens"] for row in rows],
+              "ttft_s": [round(row["ttft_s"], 1) for row in rows],
+              "decode_tok_s": [round(row["decode_tok_s"], 1) for row in rows],
+              "wall_s": round(time.perf_counter() - began, 1), "runs": [public(row) for row in rows]}
+    say({key: value for key, value in result.items() if key != "runs"})
+    return result, rows
+
+
+def agents(base, code, tokens):
+    size = int(tokens * 3.4)
+    chats = [[{"role": "user", "content": f"Agent {time.time_ns()}. The code base:\n\n{code[i * 2_000_000:][:size]}"
+                                         f"\n\n{DECODE_PROMPTS['code']}"}] for i in range(AGENTS)]
+    first, rows = together(base, chats)
+    for chat, row in zip(chats, rows):
+        chat += [{"role": "assistant", "content": row["text"]}, {"role": "user", "content": SECOND_TURN}]
+    second, rows = together(base, chats)
+    chats[0] += [{"role": "assistant", "content": rows[0]["text"]},
+                 {"role": "user", "content": "Now write three more unit tests for it."}]
+    alone, _ = together(base, chats[:1])
+    return {"first turn": first, "second turn": second, "third turn, one agent": alone}
 
 
 def ask(base, prompt, tokens):
@@ -88,15 +124,12 @@ def ask(base, prompt, tokens):
         return {"connection_error": repr(error)}
 
 
-for name, arguments, lanes, guess in CHECKS:
-    say(f"=== {name}, {lanes} requests at once")
-    window = largest_window(name, arguments, lanes, guess)
-    say(f"largest window that started: {window} tokens each, {window * lanes} in total")
+fitting = {name: fit(name, drafting, steps) for name, (drafting, steps, _) in SETUPS.items()}
+say("fits two windows of", WINDOW, "tokens:", fitting)
 
 # The limit behaves the same with a small window, which is quick to reach.
-say("=== past the limit, window of 4096 tokens")
-server, started = start("past-the-limit", TENSOR + MTP, 4096, 4)
-if started:
+server, entry = start("past-the-limit", 4096, SETUPS["mtp3"][0])
+if entry["started"]:
     text = fetch_long_text()
     RESULTS["runs"]["past the limit"] = answers = {
         "prompt too long": ask(server.base, text[:30_000], 64),
@@ -106,4 +139,25 @@ if started:
         say(key, answer)
 server.stop()
 save()
+
+code = source_code()
+say("code base:", len(code), "characters")
+for name, options in fitting.items():
+    if not options:
+        continue
+    server, entry = start(f"two-agents-{name}", WINDOW, options, "ram")
+    RESULTS["runs"][f"two agents {name}"] = entry
+    try:
+        for tokens in SETUPS[name][2]:
+            say(f"=== {name}, about {tokens} tokens read by each agent")
+            entry[f"{tokens} tokens"] = agents(server.base, code, tokens)
+            save()
+        shell("free -g; top -b -n 1 | head -12")
+    except Exception as error:
+        entry["error"] = repr(error)
+        say(repr(error), server.log_tail())
+    finally:
+        entry["gpu_mib_end"] = gpu_memory()
+        server.stop()
+        save()
 say("finished")

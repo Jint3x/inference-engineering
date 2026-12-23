@@ -1,7 +1,7 @@
 # How much context fits on two T4 cards
 
 Question: how many tokens of context does Q4_K_S hold in one T4 x2 container with NInfer-all, and how
-does that divide over several requests?
+does that divide over several requests? The plan is two agents per container with about 200,000 tokens each.
 
 ## Calculation
 
@@ -17,11 +17,12 @@ to separate the parts, and both give the same figure per token. INT8 KV cache, b
 Each request also needs 62 MiB for a snapshot of its state. The free memory of the fuller card then gives
 these estimates:
 
-| Setup | 1 request | 4 requests | 8 requests |
-|---|---|---|---|
-| tensor | 450,000 | 105,000 each | 48,000 each |
-| tensor, MTP | 320,000 | 72,000 each | 32,000 each |
-| layers, prompts read in steps of 1,024 | 780,000 | 180,000 each | not calculated |
+| Setup | 1 request | 2 requests | 4 requests | 8 requests |
+|---|---|---|---|---|
+| tensor | 450,000 | 220,000 each | 105,000 each | 48,000 each |
+| tensor, DFlash2 | 400,000 | 195,000 each | 92,000 each | not calculated |
+| tensor, MTP | 320,000 | 155,000 each | 72,000 each | 32,000 each |
+| layers, prompts read in steps of 1,024 | 780,000 | 380,000 each | 180,000 each | not calculated |
 
 - The model itself allows 1,048,576 tokens per request (`max_position_embeddings`).
 - Every request gets a window of the same size, reserved when the server starts. NInfer-all can share one
@@ -29,5 +30,7 @@ these estimates:
 
 ## Check
 
-`run.py` looks for the largest windows that start, and sends requests that go past a small window.
-No results yet.
+`run.py` starts the server with two windows of 200,704 tokens, without drafting and with DFlash2 and MTP.
+If a setup does not fit, it reads prompts in smaller steps, which needs less working memory. Then two
+agents work at the same time: each reads part of Python's own library, writes a module, and rewrites it
+in a second turn. It also sends requests that go past a small window. No results yet.
