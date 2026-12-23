@@ -39,7 +39,8 @@ def prepare(label, model):
     return target
 
 
-def check(label, model, repeat):
+def check(label, model, repeat, port):
+    """Each server gets its own port, because the last one can stay blocked for a while."""
     say("==", label, "repeat", repeat)
     path = prepare(label, model)
     left = TOTAL_MINUTES - (time.time() - START) / 60
@@ -47,9 +48,9 @@ def check(label, model, repeat):
         say("no time left")
         return
     log = open(WORK / "server.log", "w")
-    server = subprocess.Popen([WORK / "llama-server", "-m", path, "-t", "4", "-c", "32768", "-np", "1", "--jinja", "--port", "8099"], stdout=log, stderr=subprocess.STDOUT)
+    server = subprocess.Popen([WORK / "llama-server", "-m", path, "-t", "4", "-c", "32768", "-np", "1", "--jinja", "--port", str(port)], stdout=log, stderr=subprocess.STDOUT)
     try:
-        subprocess.run([sys.executable, WORK / "agent_check.py", "http://127.0.0.1:8099", label, OUT / f"repeat-{repeat}", "--settings", json.dumps(model["settings"]),
+        subprocess.run([sys.executable, WORK / "agent_check.py", f"http://127.0.0.1:{port}", label, OUT / f"repeat-{repeat}", "--settings", json.dumps(model["settings"]),
                         "--repeats", "1", "--first-repeat", str(repeat), "--deadline-minutes", str(left)], check=True)
     except subprocess.CalledProcessError:
         say((WORK / "server.log").read_text(errors="replace")[-2000:])
@@ -69,12 +70,12 @@ def main():
     for name in ("llama-server", "llama-quantize"):
         shutil.copy(next(Path("/kaggle/input").rglob(name)), WORK / name)
         (WORK / name).chmod(0o755)
-    for repeat in (1, 2):
-        for label, model in MODELS.items():
-            try:
-                check(label, model, repeat)
-            except Exception:
-                say("FAILED", label, traceback.format_exc()[-2500:])
+    runs = [(label, model, repeat) for repeat in (1, 2) for label, model in MODELS.items()]
+    for port, (label, model, repeat) in enumerate(runs, start=8100):
+        try:
+            check(label, model, repeat, port)
+        except Exception:
+            say("FAILED", label, traceback.format_exc()[-2500:])
     say("done")
 
 

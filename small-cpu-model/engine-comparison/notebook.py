@@ -120,14 +120,14 @@ def litert_bench():
     record("LiteRT-LM 0.21.0", "lfm3-mixed-int4", "t4", "decode 256 after 512", values["Decode"])
 
 
-def ask(engine, binary, model, extra=""):
-    """Check that the answers make sense, and measure speed on real text."""
+def ask(engine, binary, model, port, extra=""):
+    """Check that the answers make sense, and measure speed on real text. Each server needs its own port."""
     log = open(WORK / "server.log", "w")
-    server = subprocess.Popen(f"exec {binary} -m {MODELS}/{model}.gguf -t 4 -c 8192 -np 1 --jinja --port 8099 {extra}",
+    server = subprocess.Popen(f"exec {binary} -m {MODELS}/{model}.gguf -t 4 -c 8192 -np 1 --jinja --port {port} {extra}",
                               shell=True, stdout=log, stderr=subprocess.STDOUT)
     try:
         for _ in range(90):
-            if sh("curl -sf http://127.0.0.1:8099/health")[0] == 0:
+            if sh(f"curl -sf http://127.0.0.1:{port}/health")[0] == 0:
                 break
             time.sleep(1)
         weather = {"type": "function", "function": {"name": "get_weather", "description": "Current weather in a city",
@@ -137,7 +137,7 @@ def ask(engine, binary, model, extra=""):
             body = {"messages": [{"role": "user", "content": question}], "temperature": 0, "max_tokens": 700}
             if tools:
                 body["tools"] = tools
-            request = urllib.request.Request("http://127.0.0.1:8099/v1/chat/completions", json.dumps(body).encode(),
+            request = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions", json.dumps(body).encode(),
                                              {"Content-Type": "application/json"})
             reply = json.load(urllib.request.urlopen(request, timeout=400))
             say(engine, model, json.dumps({"message": reply["choices"][0]["message"], "timings": reply.get("timings")})[-1800:])
@@ -182,9 +182,9 @@ def main():
         section(llama_bench, reference, main_dir / "llama-bench", model, "512", 64)
         section(llama_bench, ik, BIN / "llama-bench", model, "512", 64, 4, "-rtr 1")
 
-    section(ask, reference, main_dir / "llama-server", "lfm3-q4_0")
-    section(ask, ik, BIN / "llama-server", "lfm3-q4_0", "-rtr")
-    section(ask, ik, BIN / "llama-server", "nanbeige-q4_0", "-rtr")
+    section(ask, reference, main_dir / "llama-server", "lfm3-q4_0", 8101)
+    section(ask, ik, BIN / "llama-server", "lfm3-q4_0", 8102, "-rtr")
+    section(ask, ik, BIN / "llama-server", "nanbeige-q4_0", 8103, "-rtr")
     say("done")
 
 

@@ -25,7 +25,8 @@ Against any running llama-server: `python3 agent_check.py http://127.0.0.1:8080 
 
 ## Results
 
-Kaggle: not run yet.
+Kaggle: version 1 started on 2026-12-23 with LFM3-1.7B QAD-Q4_0, MiniCPM5-15B-A2.5B Q4_K_M and Nanbeige4.3-3B Q4_0.
+The patches do not speed up most of a Q4_K_M file, so MiniCPM5's times are not its best.
 
 First try in a cloud container (4 cores, llama.cpp 4ad6576 with the patches), stopped early by hand. Rows and
 conversations are in `results/container/`:
