@@ -1,0 +1,5 @@
+# <minutes allowed> <script> [arguments]
+90 ninfer-all/run.py tensor-none tensor-mtp3 tensor-dflash6 layers-none layers-mtp3 tensor-parallel tensor-parallel-mtp3 layers-parallel --repeats 3
+40 ninfer-all/run.py copies-iq3-none copies-iq3-mtp3 copies-iq3-parallel --repeats 3
+50 ninfer-all/run.py tensor-bf16 tensor-host tensor-mtp-adaptive tensor-dflash-careful
+80 exllamav3/run.py --clean
