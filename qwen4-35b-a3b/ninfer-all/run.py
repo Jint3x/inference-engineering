@@ -20,7 +20,7 @@ FILES = {
     "table": ("WaveCut/Qwen4-35B-A3B-ngram-table-NInfer-all", "Qwen4-35B-A3B-ngram-table-Q8_0-ninfer-v3.ninfer"),
     "q4": ("WaveCut/Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-NInfer-all", "Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-ninfer-v3.ninfer"),
     "iq3": (None, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-ninfer-v3.ninfer"),  # Made by convert_gguf.py.
-    # Made by attach_dflash2.py.
+    # Made by attach_dflash2.py. These files also hold the MTP layer.
     "iq3-d8": (None, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-DFlash2-q8_0-ninfer-v3.ninfer"),
     "iq3-d4": (None, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-DFlash2-q4_0-ninfer-v3.ninfer"),
     "iq2": ("WaveCut/Qwen4-35B-A3B-GSQ-RCO-IQ2_S-NInfer-all", "Qwen4-35B-A3B-GSQ-RCO-IQ2_S-ninfer-v3.ninfer"),
@@ -34,6 +34,7 @@ NONE = ["--spec", "none"]
 MTP = ["--spec", "mtp", "--draft-tokens", "3", "--draft-min-p", "0.5"]
 DFLASH = ["--spec", "dflash2", "--draft-tokens", "6", "--draft-min-p", "0.6"]
 ADAPTIVE = ["--spec", "mtp", "--draft-tokens", "6", "--draft-min-p", "0.5", "--adaptive-mtp"]
+EAGER = ["--spec", "dflash2", "--draft-tokens", "7", "--draft-min-p", "0.4"]
 CAREFUL = ["--spec", "dflash2", "--draft-tokens", "6", "--draft-min-p", "0.85"]
 LONG = ["--max-context", "40960"]
 MANY = ["--max-context", "8192", "--max-concurrency", "8"]
@@ -84,14 +85,17 @@ SETUPS = {
     "iq3-copies-dflash6": ("iq3-d4", COPIES + SHORT + DFLASH, drafting),
     "iq3-copies-parallel": ("iq3", COPIES + NONE, totals),
     "iq3-copies-parallel-mtp3": ("iq3", COPIES + MTP, totals),
-    "iq3-tensor-none": ("iq3", TENSOR + LONG + NONE, full),
-    "iq3-tensor-mtp3": ("iq3", TENSOR + LONG + MTP, drafting),
+    "iq3-tensor-none": ("iq3-d8", TENSOR + LONG + NONE, full),
+    "iq3-tensor-mtp3": ("iq3-d8", TENSOR + LONG + MTP, drafting),
     "iq3-tensor-dflash6": ("iq3-d8", TENSOR + LONG + DFLASH, drafting),
-    "iq3-layers-none": ("iq3", SPLIT + LONG + NONE, full),
-    "iq3-layers-mtp3": ("iq3", SPLIT + LONG + MTP, drafting),
-    "iq3-tensor-parallel": ("iq3", TENSOR + LANES + NONE, totals),
-    "iq3-tensor-parallel-mtp3": ("iq3", TENSOR + LANES + MTP, totals),
-    "iq3-layers-parallel": ("iq3", SPLIT + LANES + NONE, totals),
+    "iq3-tensor-dflash7": ("iq3-d8", TENSOR + LONG + EAGER, drafting),
+    "iq3-tensor-dflash-careful": ("iq3-d8", TENSOR + LONG + CAREFUL, drafting),
+    "iq3-tensor-mtp-adaptive": ("iq3-d8", TENSOR + LONG + ADAPTIVE, drafting),
+    "iq3-layers-none": ("iq3-d8", SPLIT + LONG + NONE, full),
+    "iq3-layers-mtp3": ("iq3-d8", SPLIT + LONG + MTP, drafting),
+    "iq3-tensor-parallel": ("iq3-d8", TENSOR + LANES + NONE, totals),
+    "iq3-tensor-parallel-mtp3": ("iq3-d8", TENSOR + LANES + MTP, totals),
+    "iq3-layers-parallel": ("iq3-d8", SPLIT + LANES + NONE, totals),
     "copies-iq2-mtp3": ("iq2", COPIES + SHORT + MTP, drafting),
     "copies-iq2-parallel": ("iq2", COPIES + SHORT + ["--max-concurrency", "4"] + NONE, many),
 }
