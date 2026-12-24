@@ -64,6 +64,7 @@ All numbers below: MiniCPM5 layers 5, 14 and 22, an agent conversation of 4,608 
   | accurate, all earlier words | 0.0215 ± 0.0012 | 92.6 % |
 
   So half of the loss comes through the past, and mostly through the nearest words.
+- **Checker:** cleaning the past between the turns of an agent is published. Cleaning it on a schedule inside an answer was **not found**. That form does not pay on one machine, see S3-14.
 
 ### S3-5 The conversation re-encodes the weights (sent to the checker 06:17 UTC)
 
@@ -238,7 +239,7 @@ still in a cache. The shared cache is twice as fast as the RAM, but a pass pushe
 **No new algorithm that makes streaming clearly faster.** Fifteen ideas:
 
 - **Published, at least in their core:** S3-1, 2, 3, 5, 7, 8 and 13, and one of the two forms of S3-4. The other form did not pay (S3-14).
-- **Failed on numbers before I asked the checker:** S3-6, 9, 10, 11, 12 and 14. So "failed" there does not mean "new".
+- **Failed on numbers before I asked the checker:** S3-6, 9, 10, 11, 12 and 14. It looked at them later, see the table in the last part.
 - **Known principle from audio coding, not found for model weights, works, but too small:** S3-15, about 1 % of a pass.
 
 What the failures have in common:
@@ -252,3 +253,58 @@ What the failures have in common:
 **Best lead for the engine, though not new:** S3-13. Before building it, make a real file in layers and repeat the KL test with it, because the simulation leaves out the loss from layers.
 
 **Honest note:** the ideas and this conclusion were finished before I opened any earlier notes. When I prepared the GitHub folder afterwards, I read the first 40 lines of `streaming-from-ram/README.md` for its layout. They hold measurements of the RAM.
+
+## Where these ideas might work better (07:45 UTC, reasoning only, nothing tested)
+
+The user said that a new idea counts even if it brings nothing on our CPUs, because it may work on GPUs or elsewhere. Two ideas have a form that the checker did not find: S3-4/S3-14 (cleaning the past inside an answer)
+and S3-15. S3-6, 9, 10, 11 and 12 had failed before I asked, so they went to the checker now.
+
+**Checker (07:45 UTC, one to three searches each, so "not found" is weak, except for the first):**
+
+| Idea | Verdict |
+|---|---|
+| S3-4 with a second device that keeps repairing the newest words during the same answer, while no word is checked, taken back or waited for (18 searches in all, most of them here) | **not found as a whole**, its parts exist: a new combination, not a completely new algorithm |
+| S3-6 two copies with opposite errors, in turns from word to word | **not found**. Cancelling errors inside one copy is known |
+| S3-9 common parts of experts | exists |
+| S3-10 page look-ups | asking early exists, a file order that spreads the page changes evenly was **not found** (least well searched) |
+| S3-11 choice of experts | training only the router exists, extra experts near the border with partial weight as a repair for rounding were **not found** |
+| S3-12 coloured lines | exists, doing it inside every page is only a variant |
+
+So five of the fifteen ideas (4 with its schedule in 14, 6, 10, 11 and 15) have a form that was not found, and none of these forms pays on our CPUs.
+
+What is different on a GPU: it has far more arithmetic per byte read (a T4 reads about 320 GB/s), and it often sits beside a much slower memory (about 12 GB/s to the computer's RAM). Extra computing is nearly free, irregular reading is
+expensive, and with two GPUs one of them is often idle while a single conversation is written.
+
+### S3-4/S3-14 Clean the past in bulk: a second GPU as the cleaner
+
+- **Here** it fails because the clean-up shares the memory with the writing: 0.23 GB per word against 0.24 GB saved.
+- **With two GPUs** the clean-up costs the writer nothing. The first GPU writes with 4-bit weights. The second holds a more accurate copy (6 bits, about 12 GB, fits a T4), goes over the newest 16 words in one pass and sends back their keys
+  and values, which are small. At 4 bits such a pass reads 3.7 GB, at 6 bits about 5.5 GB, or 17 ms at 320 GB/s. Sixteen words of writing take about 40 to 60 ms. So the cleaner keeps up.
+- **What it could bring:** at the same speed KL 0.0312 instead of 0.0453, about 30 % less loss. That was measured with an exact past, so 6 bits will give a little less.
+- **Against it:** the second GPU could also check guessed words with the accurate copy, which gives the full quality and more speed. The cleaner is better only where guessing works badly or the second device is slow or far away,
+  because the writer never waits for it and never takes a word back.
+- **Models without experts:** there 64 words share every weight, so a clean-up costs only 2 to 3 % of the reading, and the loss it removes is worth about 4 % (0.16 bits). A small gain even on one device.
+
+### S3-15 Lower bits times what is new in the input: two kinds of memory
+
+- **The gain is a property of the model, not of the machine:** 0.10 to 0.15 bits in the first two matrices, which is about 2 % of the expert bytes at 4 bits and about 4 % at 2 bits. A GPU does not change that, but three costs shrink:
+  the second product is nearly free, the table for $x'$ is shared by all words of a batch, and the running sum can go in blocks of 64 columns.
+- **Better places:**
+  1. *Upper bits in fast memory, lower bits in slow memory* (GPU and RAM, or RAM and SSD). The upper bits alone are a good model, 0.7 to 0.9 dB better than those of plain layers. The lower bits come if there is time, in any order, and
+     a missing block never spoils the others. The same file could guess with the upper bits and check with all of them.
+  2. *Very few bits.* The advantage is largest at 2 bits and nearly gone at 4 bits against a file that was cancelled at 4 bits.
+  3. *Models whose inputs depend on each other more.* The format keeps what cancelling brings. Here that is only 1.6 dB. A quick test for another model: compare plain and cancelling rounding on texts that were not in the statistics.
+  4. *Chips that compute bit by bit,* where a further bit is a second product anyway.
+
+### The others
+
+| Idea | Where it might work better | Against it |
+|---|---|---|
+| S3-13 coarse look, then finer (core published) | A model that does not fit the GPU: 2 bits of everything in the GPU, finer bits in the RAM. A model with 35 billion weights needs 19 GB at 4.25 bits, but 10 GB at 2.25, so one T4 would do | Roughly 100 to 200 MB of finer bits per word take 9 to 16 ms over the bus, more than the rest of the pass |
+| S3-11 choice of experts | Repair the choice while preparing the file, by training only the router against the exact model on a GPU. Costs nothing at run time, at most 0.25 bits to win | Needs training. Nobody knows how much of the 29 % can be won back |
+| S3-9 common parts of experts | Models whose experts began as copies of one part, or several fine-tuned versions of one model on one machine | Not in this model |
+| S3-12 coloured lines | The private L2 cache, where the place follows the address directly if pages are large, or simple chips whose shared cache does not mix addresses | Useless on GPUs, whose fast memory is managed by the program anyway |
+| S3-10 page look-ups ahead | Machines without large pages, or a model read directly from a mapped file | With large pages nothing waits |
+| S3-6 opposite errors in turns | Nowhere that I can see: twice the space for 0.09 bits, and space is scarcer on a GPU | |
+
+**If one test should follow on GPUs:** the cleaner on the second T4. It needs no new weight format, uses a GPU that is otherwise idle, and its effect on quality is already measured. It must be compared with the accurate copy checking guessed words, otherwise nobody can tell if it is useful. The next one would be S3-15 at 2 bits on another model.

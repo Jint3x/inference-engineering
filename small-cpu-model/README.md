@@ -61,4 +61,5 @@ MiniCPM5 was chosen on 2026-12-23 for further work, and CPU experiments moved fr
 - `streaming-from-ram/`: can weights reach the CPU faster by order, placement or parallel reads? Hardly, each core gets about 15 GB/s in any order.
 - `streaming-from-ssd/`: how fast the model gets from the SSD into memory. Loading takes 3 instead of 16 seconds with a file in the memory layout and parallel
   direct reads, and what it would cost to keep only half of the experts in memory
-- `new-algorithm-search-format/`: search for a new storage format that streams faster from RAM and SSD. Fifteen ideas, no clear gain. One of them was not found for model weights so far, but saves only about 1 %
+- `new-algorithm-search-format/`: search for a new storage format that streams faster from RAM and SSD. Fifteen ideas, no clear gain on our CPUs. Five were not found in the literature
+  so far in at least one form, and one of them may suit two GPUs
