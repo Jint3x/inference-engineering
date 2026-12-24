@@ -1,0 +1,32 @@
+{"round": 1, "program": "ours", "file": "prompts.bin", "request": 0, "prompt": 31, "read": 80.0, "answer": 160, "one_by_one": 34.9, "write": 59.8}
+{"round": 1, "program": "ours", "file": "prompts.bin", "request": 1, "prompt": 52, "read": 167.0, "answer": 160, "one_by_one": 34.4, "write": 52.3}
+{"round": 1, "program": "ours", "file": "prompts.bin", "request": 2, "prompt": 34, "read": 121.0, "answer": 160, "one_by_one": 35.5, "write": 40.9}
+{"round": 1, "program": "ours", "file": "prompts.bin", "request": 3, "prompt": 29, "read": 118.0, "answer": 160, "one_by_one": 35.6, "write": 38.5}
+{"round": 1, "program": "ours", "file": "prompts.bin", "request": 4, "prompt": 197, "read": 324.0, "answer": 160, "one_by_one": 35.7, "write": 72.5}
+{"round": 1, "program": "llama-tuned-guesses", "file": "prompts.bin", "request": 0, "prompt": 31, "read": 103.72958033019468, "answer": 160, "write": 42.5136417987709, "guesses": 153, "right": 129}
+{"round": 1, "program": "llama-tuned-guesses", "file": "prompts.bin", "request": 1, "prompt": 52, "read": 119.9452864962367, "answer": 160, "write": 39.347290320393356, "guesses": 160, "right": 123}
+{"round": 1, "program": "llama-tuned-guesses", "file": "prompts.bin", "request": 2, "prompt": 34, "read": 102.03561042803939, "answer": 160, "write": 29.56178832086254, "guesses": 112, "right": 91}
+{"round": 1, "program": "llama-tuned-guesses", "file": "prompts.bin", "request": 3, "prompt": 29, "read": 100.72837031916998, "answer": 160, "write": 23.661633286649973, "guesses": 98, "right": 65}
+{"round": 1, "program": "llama-tuned-guesses", "file": "prompts.bin", "request": 4, "prompt": 197, "read": 171.65856153610886, "answer": 160, "write": 44.050385884150806, "guesses": 146, "right": 129}
+{"round": 2, "program": "llama-tuned-guesses", "file": "prompts.bin", "request": 0, "prompt": 31, "read": 102.47222506867291, "answer": 160, "write": 42.19410402412335, "guesses": 153, "right": 129}
+{"round": 2, "program": "llama-tuned-guesses", "file": "prompts.bin", "request": 1, "prompt": 52, "read": 122.24651479888097, "answer": 160, "write": 38.4758808254359, "guesses": 160, "right": 123}
+{"round": 2, "program": "llama-tuned-guesses", "file": "prompts.bin", "request": 2, "prompt": 34, "read": 98.26902011335622, "answer": 160, "write": 28.70278572269282, "guesses": 112, "right": 91}
+{"round": 2, "program": "llama-tuned-guesses", "file": "prompts.bin", "request": 3, "prompt": 29, "read": 99.29840540457253, "answer": 160, "write": 23.43363124012545, "guesses": 98, "right": 65}
+{"round": 2, "program": "llama-tuned-guesses", "file": "prompts.bin", "request": 4, "prompt": 197, "read": 172.96116538950506, "answer": 160, "write": 44.14006001937721, "guesses": 146, "right": 129}
+{"round": 2, "program": "ours", "file": "prompts.bin", "request": 0, "prompt": 31, "read": 89.0, "answer": 160, "one_by_one": 32.5, "write": 66.9}
+{"round": 2, "program": "ours", "file": "prompts.bin", "request": 1, "prompt": 52, "read": 160.0, "answer": 160, "one_by_one": 34.1, "write": 49.2}
+{"round": 2, "program": "ours", "file": "prompts.bin", "request": 2, "prompt": 34, "read": 108.0, "answer": 160, "one_by_one": 32.9, "write": 38.3}
+{"round": 2, "program": "ours", "file": "prompts.bin", "request": 3, "prompt": 29, "read": 112.0, "answer": 160, "one_by_one": 31.7, "write": 30.6}
+{"round": 2, "program": "ours", "file": "prompts.bin", "request": 4, "prompt": 197, "read": 260.0, "answer": 160, "one_by_one": 30.1, "write": 56.1}
+{"round": 1, "program": "ours", "file": "agent.bin", "request": 0, "prompt": 2495, "read": 330.0, "answer": 131, "one_by_one": 24.9, "write": 36.2}
+{"round": 1, "program": "ours", "file": "agent.bin", "request": 1, "prompt": 4603, "read": 306.0, "answer": 160, "one_by_one": 28.9, "write": 38.5}
+{"round": 1, "program": "ours", "file": "agent.bin", "request": 2, "prompt": 5394, "read": 324.0, "answer": 160, "one_by_one": 30.1, "write": 45.0}
+{"round": 1, "program": "ours", "file": "agent.bin", "request": 3, "prompt": 7341, "read": 306.0, "answer": 124, "one_by_one": 27.8, "write": 37.9}
+{"round": 1, "program": "llama-tuned-guesses", "file": "agent.bin", "request": 0, "prompt": 2495, "read": 164.854446078159, "answer": 160, "write": 34.89555693967283, "guesses": 158, "right": 125}
+{"round": 1, "program": "llama-tuned-guesses", "file": "agent.bin", "request": 1, "prompt": 4603, "read": 151.1567067488629, "answer": 160, "write": 24.800256550075307, "guesses": 162, "right": 106}
+{"round": 1, "program": "llama-tuned-guesses", "file": "agent.bin", "request": 2, "prompt": 5394, "read": 147.497303812726, "answer": 160, "write": 28.583478318083415, "guesses": 138, "right": 113}
+{"round": 1, "program": "llama-tuned-guesses", "file": "agent.bin", "request": 3, "prompt": 7341, "read": 137.75561444671146, "answer": 79, "write": 19.076884245868754, "guesses": 94, "right": 47}
+{"round": 1, "program": "ours", "file": "agent_long.bin", "request": 0, "prompt": 12735, "read": 277.0, "answer": 128, "one_by_one": 23.4, "write": 39.8}
+{"round": 1, "program": "ours", "file": "agent_long.bin", "request": 1, "prompt": 15230, "read": 262.0, "answer": 128, "one_by_one": 21.8, "write": 42.8}
+{"round": 1, "program": "llama-tuned-guesses", "file": "agent_long.bin", "request": 0, "prompt": 12735, "read": 110.74999645399991, "answer": 128, "write": 17.079120707694212, "guesses": 136, "right": 81}
+{"round": 1, "program": "llama-tuned-guesses", "file": "agent_long.bin", "request": 1, "prompt": 15230, "read": 98.11150618117306, "answer": 128, "write": 18.495090864051324, "guesses": 135, "right": 94}

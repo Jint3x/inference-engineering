@@ -7,7 +7,8 @@ static double now() { timespec s; clock_gettime(CLOCK_MONOTONIC, &s); return s.t
 int main(int c, char ** v) {
     if (getenv("PF")) PF_ROWS = PF_COLS = atoi(getenv("PF")); const int T = getenv("THREADS") ? atoi(getenv("THREADS")) : 4;
     double t0 = now(); Engine e(v[1], v[2], T, getenv("CONTEXT") ? atoi(getenv("CONTEXT")) : 8192, Widths(getenv("WIDTHS"))); printf("loaded in %.1f s, %.3f GB read per token\n", now() - t0, e.bytes_per_token / 1e9);
-    if (getenv("DROP")) e.drop = atof(getenv("DROP")); const std::string mode = v[3]; float * lg = (float *) big_alloc(VOCAB * 4);
+    if (getenv("DROP")) e.drop = atof(getenv("DROP")); const std::string mode = v[3]; if (mode == "save") { e.save_ready(v[4]); return 0; }   // bench MODEL WEIGHTS_DIR save OUT.ready: then "bench OUT.ready - ..." starts in about 3 s
+    float * lg = (float *) big_alloc(VOCAB * 4);
     if (mode == "speed") {
         auto tok = read_tokens(v[4]); const int np = atoi(v[5]), nn = atoi(v[6]);
         for (int r = 0; r < 3; r++) {
