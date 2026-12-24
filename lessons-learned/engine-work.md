@@ -15,6 +15,8 @@ techniques stayed within that range, so they count as no gain.
   settings of the one before.
 - **Do:** switch between the variants inside one running program. Two starts of the same program differ by up to 25%, and a gain
   that looked like 6% over 11 rounds was 0% this way.
+  In llama.cpp, half-size router weights looked 3 to 7% faster in three of four pairs of runs, and gained nothing when both versions
+  took turns within one process.
 - **Do:** measure again against the newest version before handing a change over. Two gains measured at 19:30 were gone at 22:30, because
   another change had already taken them.
 - **Do:** test on the machine it will run on. The same lighter drafter was 3 to 6% faster on one container and 2% slower over 40
@@ -52,6 +54,15 @@ Several harmless things change the last digits, and MiniCPM5 then picks other ex
 | a different cached beginning cuts the prompt elsewhere | compare answers from freshly started servers |
 
 - **Do:** judge quality on fixed evaluation texts, not on whether two answers match. **Confirmed.** More: [llama.cpp patch][lspeed].
+
+## Bad luck or a quality loss?
+
+The task `parse-duration` failed four times in a row on the faster llama.cpp build, after it had been solved twice. It looked like damage from
+the speedups. Unmodified llama.cpp then scored the 8,999 tokens of one failed answer and found them just as likely (mean log probability
+-0.4513 against -0.4515). The model had thought in circles by itself.
+
+- **Do:** let the unmodified build score a text that the changed build wrote. It takes 8 minutes and says more than repeating tasks.
+- **Confirmed.** Tool: `tests/faithful.cpp` in the [llama.cpp patch][lspeed].
 
 ## Quality tests can miss the change
 
@@ -124,11 +135,25 @@ in the same month. Carrying rounding errors through attention weights, for examp
 
 - **Keep more than one conversation in memory.** A server that remembers only the last one makes two agents that take turns wait 9 to 20
   seconds per request. Parking the other conversation cuts that to 1.6 seconds, and to 0.5 with AMX, for 20 to 36 MB per 1,000 tokens.
-- **Read `<s>` and `</s>` in a text as plain characters.** The tokenizer turns them into special tokens, and then the model can't copy
-  an HTML tag such as `<s>`.
 - **Several conversations in one pass replace drafting.** Four requests together gave 40 to 41 tokens/s, one after another with drafting
   32 to 35, and both at once only 37 to 38.
 - **Confirmed** for our engine. More: [40 techniques][lib].
+
+## MiniCPM5 can't read or write `<s>` without a fix
+
+`<s>` and `</s>` are its start and end tokens, but also an HTML tag and part of regular expressions such as `(?P<s>...)`. The tokenizer
+turns them into the special tokens, so the model loses track, and an answer ends at `</s>`. Unmodified llama.cpp does it too.
+
+| Seven small tasks, 28 answers | Right |
+|---|---|
+| as before | 5 |
+| read as plain characters, writing the two tokens forbidden | 27 |
+| read as plain characters, and written out when the model wants them | 28 |
+
+- **Do:** use our newest builds, which have the fix. With any other llama.cpp build, `--logit-bias 0-1000 --logit-bias 1-1000` helps
+  a little (9 of 14 right).
+- The 25 office runs used a build without it. None of them contains these characters, so their results stand.
+- **Confirmed.** Test: `tests/plain_s.py` in the [llama.cpp patch][lspeed].
 
 ## Drafting: check it against another engine
 
@@ -138,13 +163,12 @@ in the same month. Carrying rounding errors through attention weights, for examp
   18 ms of about 60.
 - **Most of a small drafter's cost was the full word list.** Cutting it to 40,960 of 130,560 words was the biggest part of going
   from 47 to 15 ms per draft.
-- **A better estimate of how sure the drafter is pays off.** Combining its own confidence with how far its best word leads the other
+- **A better estimate of how sure the drafter is pays off.** Its own confidence output is worse than the share of its best word (log loss
+  0.42 against 0.30). In llama.cpp, using the share gave 1.7 to 4.4%. In our engine, combining its own confidence with how far its best word leads the other
   candidates gave 7.5% more speed in four rounds on requests that were not used for tuning.
 - **Let the drafter look back over the newest part only.** In agent conversations of 4,000 to 16,000 tokens it guessed better with the
   newest 6,144 tokens (2.56 right in a row) than with everything (2.33), and answers came 6 to 10% faster. **Measured** on 6
   conversations, half of them also used for tuning.
-- **Rounding with GPTQ can fit its sample too closely.** With 8,192 columns and little sample text, the usual damping gave an error of 0.0024
-  on the sample and 0.0113 on new text. Damping of 0.4 to 2 gave 0.0080. Always check on text that wasn't used.
 - **What is left to gain is small.** Knowing in advance which guesses are right would add 12 to 16%. More signals, using left-over guesses, and trees of guesses brought nothing in replays.
 - **Long copies are rare in agent work.** In the 25 office runs only 21% of the 82,498 written words stood in copies of earlier text,
   and 4% in long ones.
@@ -161,13 +185,15 @@ in the same month. Carrying rounding errors through attention weights, for examp
   time. Test every layer type with the largest batch, and compare the model's inner states, not only the speed.
 - `llama-quantize` picks Q5_K for some tensors by itself, and that has no fast kernel in our builds. Use a tensor type file.
 - An environment variable that is set but empty still counts as set. Leave it out to switch something off.
+- A fingerprint over the first 32 numbers of a block missed changes in the others, and an old copy was used. Mark data as changed where
+  it is written. Asking the same question three times without drafting showed it.
 - Don't name a setting `TEMP`: other programs read that variable as a folder.
 - `--special` in llama-server breaks chat answers.
 - Programs copied from project storage are no longer executable. Run `chmod +x`, or a script waits for a server that never starts.
 - Look into a file before describing it. Notes said that our 4-bit model uses trellis codes, but only its last layer does.
 - **Confirmed.** More: [our own engine][engine].
 
-[lspeed]: https://github.com/Jint3x/inference-engineering/blob/dd503e0/small-cpu-model/llama-cpp-speed/README.md
+[lspeed]: https://github.com/Jint3x/inference-engineering/blob/f56c817/small-cpu-model/llama-cpp-speed/README.md
 [engine]: https://github.com/Jint3x/inference-engineering/blob/12ed295/small-cpu-model/custom-engine/README.md
 [other]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/other-engines/README.md
 [lib]: https://github.com/Jint3x/inference-engineering/blob/4794d9e/small-cpu-model/library-techniques/README.md
