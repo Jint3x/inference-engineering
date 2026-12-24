@@ -31,4 +31,10 @@ int main(int argc, char ** argv) {
         }
         int rows = 0; double worst = 0; for (int r = 0; r < n; r++) { rows += !memcmp(&one[(size_t) r * nv], &many[(size_t) r * nv], 4 * nv); for (int i = 0; i < nv; i++) worst = std::max(worst, (double) std::fabs(one[(size_t) r * nv + i] - many[(size_t) r * nv + i])); }
         printf("%2d at once: %d of %d tokens have the same bits, largest difference of a score %.3g\n", k, rows, n, worst); }
+    // The same tokens once more after others were written there: 30 tokens at once give slightly different keys and values than one at a time
+    const int far = 200, back = 30; std::vector<float> first, again;
+    auto from_back = [&](int at_once, std::vector<float> * out) { llama_memory_seq_rm(llama_get_memory(ctx), 0, depth - back, -1); run(depth - back, depth, at_once, nullptr); run(depth, depth + far, 1, out); };
+    from_back(1, &first); from_back(back, nullptr); from_back(1, &again);
+    int rows = 0; double worst = 0; for (int r = 0; r < far; r++) { rows += !memcmp(&first[(size_t) r * nv], &again[(size_t) r * nv], 4 * nv); for (int i = 0; i < nv; i++) worst = std::max(worst, (double) std::fabs(first[(size_t) r * nv + i] - again[(size_t) r * nv + i])); }
+    printf("once more: %d of %d tokens have the same bits, largest difference of a score %.3g\n", rows, far, worst);
 }

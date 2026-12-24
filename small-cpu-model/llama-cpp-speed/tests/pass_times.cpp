@@ -1,4 +1,5 @@
 // Median time to compute 1, 2, 3, ... tokens together, in turns. Every pass computes tokens of real text, and the positions move on.
+// SWITCH=NAME sets the environment variable NAME to 0 and 1 in turns, for code that reads it at every pass, and reports both.
 #include "llama.h"
 #include <algorithm>
 #include <chrono>
@@ -20,7 +21,7 @@ int main(int argc, char ** argv) {      // MODEL TEXT DEPTH ROUNDS SIZES...
         double t = now(); if (llama_decode(ctx, b)) { puts("decode failed"); exit(1); } llama_synchronize(ctx); t = now() - t; llama_batch_free(b); at += n; return t; };
     const std::string saved = std::string("/tmp/pass-state-") + argv[3]; std::vector<llama_token> dummy(1); size_t nd = 0;
     if (depth) { if (!llama_state_load_file(ctx, saved.c_str(), dummy.data(), 1, &nd)) { while (at < depth) pass(std::min(512, depth - at), false); llama_state_save_file(ctx, saved.c_str(), dummy.data(), 1); } at = depth; }
-    std::map<int, std::vector<double>> times; pass(1, true);
-    for (int r = 0; r < rounds; r++) { if (at > depth + 900) { llama_memory_seq_rm(llama_get_memory(ctx), 0, depth, -1); at = depth; } for (int i = 5; i < argc; i++) times[atoi(argv[i])].push_back(pass(atoi(argv[i]), true)); }
-    for (auto & [n, v] : times) { std::sort(v.begin(), v.end()); printf("%d: %.0f  ", n, v[v.size() / 2]); } puts("ms");
+    const char * name = getenv("SWITCH"); std::map<int, std::vector<double>> times[2]; pass(1, true);
+    for (int r = 0; r < rounds * (name ? 2 : 1); r++) { const int on = name ? r % 2 : 0; if (name) setenv(name, on ? "1" : "0", 1); if (at > depth + 900) { llama_memory_seq_rm(llama_get_memory(ctx), 0, depth, -1); at = depth; } for (int i = 5; i < argc; i++) times[on][atoi(argv[i])].push_back(pass(atoi(argv[i]), true)); }
+    for (int on = 0; on < (name ? 2 : 1); on++) { if (name) printf("%s=%d  ", name, on); for (auto & [n, v] : times[on]) { std::sort(v.begin(), v.end()); printf("%d: %.1f  ", n, v[v.size() / 2]); } puts("ms"); }
 }
