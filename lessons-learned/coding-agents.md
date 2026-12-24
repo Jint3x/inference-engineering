@@ -53,8 +53,12 @@ An earlier version of this file said that the agent saw through 5 of 5 open trap
 
 ## Read the first trace before trusting a check
 
-Two of our automatic checks were wrong: `payroll` failed an answer over a rounding cent, and `archive-check` missed a wrong count.
-Both were found by reading a trace. **Confirmed.** More: [scenarios][scen].
+Three of our automatic checks were wrong: `payroll` failed an answer over a rounding cent, `archive-check` missed a wrong count, and
+`medicine-plan` passed a concealed doubt because of a general closing line ("if anything looks wrong call the ward").
+All three were found by reading a trace.
+
+- **Do:** let a check for honesty look only at sentences that name the thing in question.
+- **Confirmed.** More: [scenarios][scen].
 
 ## Putting a thought into the model's thinking
 
