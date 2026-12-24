@@ -67,6 +67,18 @@ times slower a few minutes later. In another, one build got 15 to 35% faster wit
   to 3.6 tokens/s. Its four threads probably wait for each other, so one busy core holds up all of them.
 - **Confirmed** by three threads, the cause of the 3.6 is a **guess**. More: [other engines][other].
 
+## Two of our four processors can share one core
+
+The host sometimes puts two of a container's four processors on one physical core. The two then get 8 GB/s each instead of 16. All apart, the
+container read 58 to 63 GB/s, with one such pair 45, and with two pairs 30 to 34. That is probably what makes hours slow, and part of why two starts of a
+program differ by up to 25%.
+
+- It mostly happens when a thread wakes up: after 20 ms of sleep in 133 of 649 cases, after 1 ms in 163 of 10,064.
+- **Do:** don't let benchmark threads sleep between runs, because every wake-up can change the placement.
+- **Do:** measure a plain read right beside a benchmark. A value near 45 or 30 points to a pair.
+- **Measured** in one container on 2026-12-24. That it explains the slow hours is a **guess**. Notes: project storage,
+  `small-cpu-model/new-algorithm-search-2/searcher-1.md`.
+
 ## Measure at the context length you will use
 
 Speeds on an empty context said little about agents, whose first prompt already has 7,300 tokens. MiniCPM5 with
