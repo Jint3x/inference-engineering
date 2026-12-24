@@ -61,6 +61,8 @@ times slower a few minutes later. In another, one build got 15 to 35% faster wit
 - **Do:** for differences below about 10%, use one program that switches between the variants. Two programs in turns said -6%
   and +1% about the same change, because each start gets other memory pages. Switching inside one program for 40 rounds and
   taking the median ratio had a noise of 1 to 2%. Program: `turns.cpp` in our engine's `experiments/`, in project storage.
+- **Do:** note the `lscpu` line with every result. After a restart a container can sit on another processor: one had 2.30 GHz on
+  2026-12-23 and 2.10 GHz with much faster memory the next day.
 - **Do:** run nothing beside a benchmark. While a small Python script read file headers, ik_llama.cpp fell from about 25
   to 3.6 tokens/s. Its four threads probably wait for each other, so one busy core holds up all of them.
 - **Confirmed** by three threads, the cause of the 3.6 is a **guess**. More: [other engines][other].
