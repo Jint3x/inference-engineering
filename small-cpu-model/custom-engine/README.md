@@ -19,15 +19,17 @@ other machines share the host. So the programs take turns, and every number is t
 | llama.cpp tuned, one word at a time * | 17 | 17 | 16 | 16 | 16 |
 | llama.cpp unmodified, one word at a time * | 10 | 10 | 9 | 10 | 9 |
 
-| Agent conversations, tokens in the prompt | 2,495 | 4,603 | 5,394 | 7,341 | 12,735 | 15,230 |
-|---|---|---|---|---|---|---|
-| **This engine writes** | 33 | 28 | 28 | 32 | 21 | 26 |
-| llama.cpp tuned writes | 28 | 19 | 18 | 14 | 15 | 19 |
-| **This engine reads the prompt** | 206 | 201 | 180 | 194 | 193 | 178 |
-| llama.cpp tuned reads the prompt | 148 | 122 | 116 | 106 | 89 | 83 |
+| Agent conversations, tokens in the prompt | 2,495 | 4,603 | 5,394 | 7,341 | 13,021 | 13,273 | 13,793 | 14,715 |
+|---|---|---|---|---|---|---|---|---|
+| **This engine writes** | 33 | 28 | 28 | 32 | 28 | 28 | 29 | 25 |
+| llama.cpp tuned, with guesses, writes | 28 | 19 | 18 | 14 | 16 | 13 | 12 | 15 |
+| **This engine reads the prompt** | 206 | 201 | 180 | 194 | 220 | 228 | 208 | 221 |
+| llama.cpp tuned, with guesses, reads the prompt | 148 | 122 | 116 | 106 | 90 | 98 | 83 | 84 |
 
-\* From another comparison earlier that evening (`results/versus-night.jsonl`). The two longest prompts are two conversations put
-together. After these runs, reading short new texts became about 20 % faster, and the server learned to keep several conversations.
+\* From another comparison earlier that evening (`results/versus-night.jsonl`).
+
+The four conversations from 13,021 tokens on were measured two hours later with the newest version, one round each (`results/versus-long.jsonl`).
+The other numbers are from before the last changes: reading short new texts became about 20 % faster, and the server learned to keep several conversations.
 
 In good hours of the same day an earlier version wrote 40 to 42 tokens per second one word at a time, and with guesses 58 to 67 on code, 56 on
 thinking, 53 on a file edit, 31 in a chat and 28 in a story. **So 50 is reached for code, thinking and file edits in good
@@ -70,7 +72,8 @@ fewer bytes, which costs quality, and more than one word per pass, which is what
   small layers and says how sure it is of each. The engine checks as many as give the most words per second, by the measured
   time of a pass. If the last 4 tokens stood somewhere before, the text after that place is copied as a guess, up to 24
   tokens. Its own confidence is too high, so the engine corrects it with the share of the best word among the drafter's
-  candidates (three fitted weights). That made answers with guesses 7 to 13 % faster. Two words in one pass need 27 different experts per layer and not 32, eight need 63 and not 128, so checking is cheaper than writing.
+  candidates (fitted weights). That made answers with guesses 7 to 13 % faster. The drafter only looks at the newest 6,144 tokens: beyond
+  about 8,000 it guesses worse. In eight agent conversations of 13,000 to 15,000 tokens, writing got 16 % faster on average (`results/drafter-look-back.txt`). Two words in one pass need 27 different experts per layer and not 32, eight need 63 and not 128, so checking is cheaper than writing.
 - **Earlier text** (`attend.h`): keys and values in BF16 for the matrix unit (AMX), several words at once. After 7,000 tokens,
   a pass with 5 words went from 182 to 122 ms. The next keys and the values are fetched line by line next to the
   work, because the CPU's own prefetching stops at every 4 KB. Without AMX it falls back to 8-bit keys and values with VNNI.

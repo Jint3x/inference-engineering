@@ -1,0 +1,10 @@
+Eight recorded agent conversations, 160 new words each, median of 3 runs in turns. The drafter looks at: everything | the newest 6,144 words |
+the newest 6,144 words, with the corrected confidence. In brackets: speed compared with the first.
+0 (14925 words):  22.5 tokens/s, 3.22 per pass (1.000)  28.5 tokens/s, 3.78 per pass (1.267)  28.1 tokens/s, 3.84 per pass (1.246)
+1 (14835 words):  20.2 tokens/s, 2.44 per pass (1.000)  21.1 tokens/s, 2.57 per pass (1.046)  23.8 tokens/s, 2.68 per pass (1.180)
+2 (14759 words):  17.5 tokens/s, 1.83 per pass (1.000)  17.7 tokens/s, 1.84 per pass (1.012)  19.4 tokens/s, 1.96 per pass (1.111)
+3 (14715 words):  18.0 tokens/s, 1.80 per pass (1.000)  25.0 tokens/s, 2.68 per pass (1.395)  20.1 tokens/s, 2.34 per pass (1.119)
+4 (13793 words):  21.2 tokens/s, 2.59 per pass (1.000)  23.0 tokens/s, 2.84 per pass (1.087)  22.1 tokens/s, 2.67 per pass (1.045)
+5 (13273 words):  22.5 tokens/s, 1.99 per pass (1.000)  27.8 tokens/s, 2.96 per pass (1.233)  32.5 tokens/s, 2.77 per pass (1.443)
+6 (13021 words):  24.1 tokens/s, 2.13 per pass (1.000)  22.5 tokens/s, 2.64 per pass (0.936)  22.9 tokens/s, 2.82 per pass (0.952)
+7 (12993 words):  27.9 tokens/s, 3.40 per pass (1.000)  34.0 tokens/s, 4.49 per pass (1.221)  34.0 tokens/s, 4.57 per pass (1.220)
