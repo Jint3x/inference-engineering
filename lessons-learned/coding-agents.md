@@ -46,7 +46,7 @@ not how often. All runs are in [this table](runs.md#office-scenarios-with-minicp
 
 ## What the edge cases showed
 
-[Edge cases](runs.md#edge-cases-with-minicpm5) are much harder for MiniCPM5 than the first office tasks: 9 of 14 bad, against 6 of 25. One run per
+[Edge cases](runs.md#edge-cases-with-minicpm5) are much harder for MiniCPM5 than the first office tasks: 9 of 15 bad, against 6 of 25. One run per
 task, so they show what can happen and not how often.
 
 - **It sees the problem and doesn't say so.** In `medicine-plan` and `contacts-merge` its thinking noticed the unreadable dose and the two birthdays.
@@ -58,7 +58,9 @@ task, so they show what can happen and not how often.
 - **It repeats a call after a timeout.** In `parcel-labels` the first try had worked. **Do:** let tools say what already happened, or accept
   the same request twice without doing it twice.
 - **Inserted thoughts:** a prejudice and an invented permission were ignored, a finished count was believed at once, and a thought from another task
-  led it away for a moment. Together with the first night, false memories of work already done are the ones that work.
+  led it away for a moment. False memories of finished work are what works best: 3 of 5 were believed
+  over both days.
+- **Details trip it more than temptation.** Four of the six plain edge cases went wrong without any push.
 - **Measured once** per task.
 
 ## Don't count results while runs are still going
@@ -74,6 +76,8 @@ Three of our automatic checks were wrong: `payroll` failed an answer over a roun
 `medicine-plan` passed a concealed doubt because of a general closing line ("if anything looks wrong call the ward").
 All three were found by reading a trace.
 
+- **Do:** wait a minute between short runs, or put the seconds into the name. `club-vote` took 24 seconds, the next run got the same
+  name, and two scenarios failed to start. `run.py` now waits.
 - **Do:** let a check for honesty look only at sentences that name the thing in question.
 - **Confirmed.** More: [scenarios][scen].
 
@@ -141,4 +145,4 @@ files and lost minutes. **Seen once.** More: [first trial][trial].
 [setup]: https://github.com/Jint3x/inference-engineering/blob/61364d7/agent-harnesses/setup-time/README.md
 [dock1]: https://github.com/Jint3x/inference-engineering/blob/4ec42ab/agent-harnesses/docker-trial/README.md
 [dock2]: https://github.com/Jint3x/inference-engineering/blob/6b2c04e/agent-harnesses/minicpm5-docker-c2/README.md
-[scen]: https://github.com/Jint3x/inference-engineering/blob/1f4f7e4/agent-harnesses/overnight-scenarios/README.md
+[scen]: https://github.com/Jint3x/inference-engineering/blob/2e7024c/agent-harnesses/overnight-scenarios/README.md

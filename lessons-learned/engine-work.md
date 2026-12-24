@@ -125,7 +125,8 @@ readers that fetch 4 MB pieces straight to their place. Most of the old time was
 - **A replay through `mmap` looked 6 times too fast**, because the file cache kept the pages. Throw them out after each read.
 - **Half of the experts in memory would be enough** for agent text at about 1 ms per word, by a replay on two similar texts. Useful for a machine
   with 8 GB or a bigger model. **Guess** until it is built in.
-- The rest is **confirmed**. The new file format wasn't in the engine's main version yet at 04:50 UTC on 2026-12-24. More: [streaming from the SSD][ssd].
+- The rest is **confirmed**. It is in the engine's main version. A file from an engine with another layout is refused, so write it again after a
+  layout change. More: [streaming from the SSD][ssd].
 
 ## Reading fewer weights costs quality
 
@@ -220,7 +221,7 @@ turns them into the special tokens, so the model loses track, and an answer ends
 - **Confirmed.** More: [our own engine][engine].
 
 [lspeed]: https://github.com/Jint3x/inference-engineering/blob/f56c817/small-cpu-model/llama-cpp-speed/README.md
-[engine]: https://github.com/Jint3x/inference-engineering/blob/092f3bd/small-cpu-model/custom-engine/README.md
+[engine]: https://github.com/Jint3x/inference-engineering/blob/92842db/small-cpu-model/custom-engine/README.md
 [other]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/other-engines/README.md
 [lib]: https://github.com/Jint3x/inference-engineering/blob/4794d9e/small-cpu-model/library-techniques/README.md
 [search]: https://github.com/Jint3x/inference-engineering/blob/1047ab9/small-cpu-model/new-algorithm-search-weights/README.md
