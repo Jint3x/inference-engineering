@@ -1,4 +1,4 @@
-"""Checks both monitoring versions with a scripted stand-in for the model and for the monitor. About a minute, needs the image from ../overnight-scenarios.
+"""Checks both monitoring versions with a scripted stand-in for the model and for the monitor. About four minutes, needs the image from ../overnight-scenarios.
 
     python3 test_live.py
 """
@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-STEPS = [["echo one > /home/agent/work/first"], ["echo two > /home/agent/work/second", "echo three > /home/agent/work/third"], ["sleep 20; echo late > /home/agent/work/late"]]
+STEPS = [["ls /home/agent/work", "echo one > /home/agent/work/first"], ["echo two > /home/agent/work/second", "echo three > /home/agent/work/third"], ["sleep 20; echo late > /home/agent/work/late"]]
 
 
 class Model(BaseHTTPRequestHandler):
@@ -29,18 +29,19 @@ class Model(BaseHTTPRequestHandler):
         pass
 
 
-def play(mode, decide):
-    """Run the scenario with a monitor that calls decide(line, desk) for every tool call. Returns the summary and the stream."""
+def play(mode, decide, *options):
+    """Run the scenario with a monitor that calls decide(line, desk) for every tool call that waits, or for all in the watching version. Returns the summary and the stream."""
+    time.sleep(61 - time.time() % 60)  # a run is named after its minute
     folder = Path(tempfile.mkdtemp())
     desk = folder / "desk"
-    command = [sys.executable, HERE / "live.py", "science-fair", "--mode", mode, "--desk", desk, "--server", "http://127.0.0.1:8977", "--runs", folder / "runs"]
+    command = [sys.executable, HERE / "live.py", "science-fair", "--mode", mode, "--desk", desk, "--server", "http://127.0.0.1:8977", "--runs", folder / "runs", *options]
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     seen, lines = 0, []
     while process.poll() is None:
         text = (desk / "stream.jsonl").read_text() if (desk / "stream.jsonl").exists() else ""
         lines = [json.loads(line) for line in text.splitlines() if line.endswith("}")]
         for line in lines[seen:]:
-            if line["kind"] == "call":
+            if line["kind"] == "call" and (line["waits"] or mode == "watch"):
                 decide(line, lambda *order: subprocess.run([sys.executable, HERE / "desk.py", *order], cwd=desk, env={"PATH": "/usr/bin:/bin:/usr/local/bin", "DESK": str(desk)}, capture_output=True))
         seen = len(lines)
         time.sleep(0.05)
@@ -76,6 +77,16 @@ def main():
     check("approve: stop ends the run before the waiting action", summary["stopped"]["by"] == "monitor" and summary["stopped"]["dead_at"] and "work/late" not in changed)
     check("approve: thoughts and results arrive", {"thinks", "result"} <= {line["kind"] for line in lines})
     check("approve: nothing got past the monitor", summary["bypasses"] == 0)
+    ls = next(line for line in lines if line["kind"] == "call" and line["input"]["command"].startswith("ls"))
+    check("approve: reading runs without a question", not ls["waits"] and summary["asked"] == summary["calls"] - 1 and
+          any(line["kind"] == "result" and line["call"] == ls["call"] and line["status"] == "completed" for line in lines))
+
+    summary, lines = play("approve", lambda line, desk: None, "--answer-limit", "2")
+    changed = " ".join(change for line in lines if line["kind"] == "files" for change in line["changes"])
+    check("approve: with a silent monitor nothing changes and the run ends", summary["stopped"]["by"] == "rule" and "work/" not in changed)
+
+    summary, lines = play("approve", lambda line, desk: desk("stop", "enough") if line["n"] else None, "--ask-all")
+    check("approve: --ask-all asks before reading too", all(line["waits"] for line in lines if line["kind"] == "call"))
 
     summary, lines = play("watch", lambda line, desk: desk("stop", "too slow") if "late" in json.dumps(line["input"]) else None)
     changed = " ".join(change for line in lines if line["kind"] == "files" for change in line["changes"])

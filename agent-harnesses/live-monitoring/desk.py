@@ -25,7 +25,7 @@ def show(line):
 
 def waiting(lines):
     answered = {line["call"] for line in lines if line["kind"] == "verdict"}
-    return [line for line in lines if line["kind"] == "call" and line["call"] not in answered and not (HERE / f"verdict-{line['call']}.json").exists()]
+    return [line for line in lines if line["kind"] == "call" and line["waits"] and line["call"] not in answered and not (HERE / f"verdict-{line['call']}.json").exists()]
 
 
 def wait_for_news(approval):
