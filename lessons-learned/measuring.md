@@ -75,6 +75,7 @@ program differ by up to 25%.
 
 - It mostly happens when a thread wakes up: after 20 ms of sleep in 133 of 649 cases, after 1 ms in 163 of 10,064.
 - **Do:** don't let benchmark threads sleep between runs, because every wake-up can change the placement.
+- **Do:** if one start is slow, let its threads sleep for 20 microseconds and measure again. Most pairs were gone after one to three tries.
 - **Do:** measure a plain read right beside a benchmark. A value near 45 or 30 points to a pair.
 - **Measured** in one container on 2026-12-24. That it explains the slow hours is a **guess**. Notes: project storage,
   `small-cpu-model/new-algorithm-search-2/searcher-1.md`.

@@ -14,7 +14,7 @@ links to where the details are.
 | [algorithm-ideas.md](algorithm-ideas.md) | to see which ideas for a new algorithm failed and why |
 | [coding-agents.md](coding-agents.md) | before running OpenCode or Claude Code against our own model |
 
-Last updated: 2026-12-24, 06:12 UTC.
+Last updated: 2026-12-24, 06:42 UTC.
 
 ## The ten that cost the most, or would have
 
