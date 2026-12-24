@@ -1,0 +1,73 @@
+diff -urN a/bench.cpp b/bench.cpp
+--- a/bench.cpp	2026-12-24 04:47:50.595474315 +0000
++++ b/bench.cpp	2026-12-24 04:47:50.598186469 +0000
+@@ -7,7 +7,8 @@
+ int main(int c, char ** v) {
+     if (getenv("PF")) PF_ROWS = PF_COLS = atoi(getenv("PF")); const int T = getenv("THREADS") ? atoi(getenv("THREADS")) : 4;
+     double t0 = now(); Engine e(v[1], v[2], T, getenv("CONTEXT") ? atoi(getenv("CONTEXT")) : 8192, Widths(getenv("WIDTHS"))); printf("loaded in %.1f s, %.3f GB read per token\n", now() - t0, e.bytes_per_token / 1e9);
+-    if (getenv("DROP")) e.drop = atof(getenv("DROP")); const std::string mode = v[3]; float * lg = (float *) big_alloc(VOCAB * 4);
++    if (getenv("DROP")) e.drop = atof(getenv("DROP")); const std::string mode = v[3]; if (mode == "save") { e.save_ready(v[4]); return 0; }   // bench MODEL WEIGHTS_DIR save OUT.ready: then "bench OUT.ready - ..." starts in about 3 s
++    float * lg = (float *) big_alloc(VOCAB * 4);
+     if (mode == "speed") {
+         auto tok = read_tokens(v[4]); const int np = atoi(v[5]), nn = atoi(v[6]);
+         for (int r = 0; r < 3; r++) {
+diff -urN a/engine.h b/engine.h
+--- a/engine.h	2026-12-24 04:47:50.594433607 +0000
++++ b/engine.h	2026-12-24 04:47:50.597996955 +0000
+@@ -55,7 +55,7 @@
+ struct Widths { int b[8] = {4, 4, 4, 4, 4, 4, 4, 4}; Widths() {} explicit Widths(const char * s) { for (int i = 0; i < 8 && s; i++) { b[i] = atoi(s); s = strchr(s, ','); if (s) s++; } } };
+ 
+ struct Engine {
+-    Pool pool; const int T; std::vector<Layer> layers; Mat head; Rough rough; const uint16_t * exact = nullptr; int exact_words = 4096; const float * final_norm; std::vector<uint16_t> embed; int max_ctx;
++    Pool pool; const int T; std::vector<Layer> layers; Mat head; Rough rough; const uint16_t * exact = nullptr; int exact_words = 4096; const float * final_norm; struct { const uint16_t * p = nullptr; const uint16_t * data() const { return p; } } embed; int max_ctx;
+     // Keys: per layer and key head, blocks of 16 positions, 4 groups of 32 dims, 8 vectors [16 positions][4 dims] as unsigned bytes. Values: 128 bytes per position.
+     Store store;   // used instead of the four below if the CPU has AMX
+     uint8_t * keys = nullptr; float * key_scale; int8_t * vals; float * val_scale; size_t bytes_per_token = 0;
+@@ -84,13 +84,14 @@
+     Engine(const char * path, const std::string & weights_dir, int threads, int ctx, const Widths & widths = {}) : pool(threads), T(threads), max_ctx((ctx + Store::ROUND - 1) / Store::ROUND * Store::ROUND) { load(path, weights_dir, widths); buffers(); }
+ 
+     void load(const char * path, const std::string & dir, const Widths & widths) {
++        if (const size_t n = strlen(path); n > 6 && !strcmp(path + n - 6, ".ready")) { load_ready(path); count_bytes(); return; }
+         Weights w(dir); layers.resize(LAYERS); auto keepf = [](const uint16_t * b, size_t n) { float * f = (float *) aligned_alloc(64, (n * 4 + 63) / 64 * 64); for (size_t i = 0; i < n; i++) f[i] = bf16_to_float(b[i]); return f; };
+         for (int l = 0; l < LAYERS; l++) {
+             layers[l].norm1 = keepf(w.bf16(Weights::layer(l, "input_layernorm.weight")), D); layers[l].norm2 = keepf(w.bf16(Weights::layer(l, "post_attention_layernorm.weight")), D);
+             if (l) { layers[l].experts.resize(EXPERTS); auto * r = (uint16_t *) aligned_alloc(64, (size_t) EXPERTS * D * 2); memcpy(r, w.bf16(Weights::layer(l, "mlp.gate.weight")), (size_t) EXPERTS * D * 2); layers[l].router = r;
+                 auto * b = (float *) aligned_alloc(64, EXPERTS * 4); memcpy(b, w.get(Weights::layer(l, "mlp.gate.e_score_correction_bias")).data, EXPERTS * 4); layers[l].bias = b; }
+         }
+-        final_norm = keepf(w.bf16("model.norm.weight"), D); { size_t n = (size_t) VOCAB * D * 2; auto * p = (uint16_t *) big_alloc(n); memcpy(p, w.bf16("lm_head.weight"), n); exact = p; } const uint16_t * e = w.bf16("model.embed_tokens.weight"); embed.assign(e, e + (size_t) VOCAB * D);
++        final_norm = keepf(w.bf16("model.norm.weight"), D); { size_t n = (size_t) VOCAB * D * 2; auto * p = (uint16_t *) big_alloc(n); memcpy(p, w.bf16("lm_head.weight"), n); exact = p; } const uint16_t * e = w.bf16("model.embed_tokens.weight"); { const size_t n = (size_t) VOCAB * D * 2; auto * p = (uint16_t *) big_alloc(n); memcpy(p, e, n); embed.p = p; }
+         std::vector<std::string> files; for (const char * s = path; s; ) { const char * c = strchr(s, ','); files.push_back(c ? std::string(s, c) : std::string(s)); s = c ? c + 1 : nullptr; }   // "a.mcq,b.mcq": the later file wins
+         size_t size = 0; for (auto & p : files) { struct stat st; if (stat(p.c_str(), &st)) { perror(p.c_str()); exit(1); } size += st.st_size; }   // address space only, pages are taken when written
+         arena = (uint8_t *) big_alloc(size + ((size_t) 4 << 30)); used = 0;
+@@ -120,6 +121,31 @@
+         }
+         fclose(f); } bytes_per_token = 0; count_bytes();
+     }
++    // A ready file holds the weights the way they lie in memory, so loading is only reading: many big direct reads at once, no copy, no
++    // work for the cores. Layout: head (4 KB), index, weights (from a multiple of 4 KB on), exact output rows, embeddings.
++    struct ReadyHead { char magic[8] = {'M', 'C', '5', 'R', 'D', 'Y', '0', '1'}; uint64_t index = 0, used = 0; };
++    static constexpr size_t WORDS_BYTES = (size_t) VOCAB * D * 2;
++    template <class Io> void index(Io & io) {   // the same walk writes and reads the index
++        io.plain(head); io.at(head.data); int n = rough.seg.size(); io.plain(rough.dims); io.plain(rough.base); io.plain(rough.block); io.at(rough.data); io.plain(n); rough.seg.resize(n); for (auto & s : rough.seg) io.plain(s); io.at(rough.turn); io.at(rough.centre); io.at(rough.spread);
++        io.floats(final_norm, D); layers.resize(LAYERS);
++        for (int l = 0; l < LAYERS; l++) { Layer & L = layers[l]; for (Mat * m : {&L.kv, &L.q_gate, &L.out}) { io.plain(*m); io.at(m->data); } io.floats(L.norm1, D); io.floats(L.norm2, D); L.experts.resize(l ? EXPERTS : 0); io.plain(L.shared); io.at(L.shared.slices); for (auto & e : L.experts) { io.plain(e); io.at(e.slices); } if (l) { io.floats(L.router, (size_t) EXPERTS * D); io.floats(L.bias, EXPERTS); } }
++    }
++    struct Out { std::vector<char> b; const uint8_t * base; template <class X> void plain(X & x) { b.insert(b.end(), (char *) &x, (char *) &x + sizeof(X)); } template <class X> void at(X *& p) { uint64_t o = p ? (const uint8_t *) p - base : ~0ull; plain(o); } template <class X> void floats(X *& p, size_t n) { b.insert(b.end(), (char *) p, (char *) (p + n)); } };
++    struct In { const char * b; const uint8_t * base; template <class X> void plain(X & x) { memcpy((void *) &x, b, sizeof(X)); b += sizeof(X); } template <class X> void at(X *& p) { uint64_t o; plain(o); p = o == ~0ull ? nullptr : (X *) (base + o); } template <class X> void floats(X *& p, size_t n) { void * a = aligned_alloc(64, (n * sizeof(X) + 63) / 64 * 64); memcpy(a, b, n * sizeof(X)); p = (X *) a; b += n * sizeof(X); } };
++    void save_ready(const char * path) {
++        Out o{{}, arena}; index(o); ReadyHead h; h.index = o.b.size(); h.used = used; FILE * f = fopen(path, "wb"); if (!f) { perror(path); exit(1); } std::vector<char> pad(4096); memcpy(pad.data(), &h, sizeof h);
++        bool ok = fwrite(pad.data(), 4096, 1, f); o.b.resize((o.b.size() + 4095) / 4096 * 4096); ok &= fwrite(o.b.data(), o.b.size(), 1, f) && fwrite(arena, used, 1, f) && fwrite(exact, WORDS_BYTES, 1, f) && fwrite(embed.p, WORDS_BYTES, 1, f); if (fclose(f) || !ok) { fprintf(stderr, "%s: not written completely\n", path); exit(1); }
++    }
++    void load_ready(const char * path) {
++        const int direct = open(path, O_RDONLY | O_DIRECT), f = direct >= 0 ? direct : open(path, O_RDONLY); if (f < 0) { perror(path); exit(1); } const auto bad = [&] { fprintf(stderr, "%s: cannot be read\n", path); exit(1); };
++        const auto whole = [&](void * to, size_t n, size_t at) { while (n) { const ssize_t k = pread(f, to, n, at); if (k <= 0) return false; to = (char *) to + k; n -= k; at += k; } return true; };
++        char * first = (char *) aligned_alloc(4096, 4096); if (!whole(first, 4096, 0)) bad(); const ReadyHead h = *(ReadyHead *) first; if (memcmp(h.magic, ReadyHead().magic, 8)) bad();
++        const size_t in = (h.index + 4095) / 4096 * 4096, start = 4096 + in, total = h.used + 2 * WORDS_BYTES; struct stat st; if (fstat(f, &st) || (size_t) st.st_size != start + total) bad();
++        char * idx = (char *) aligned_alloc(4096, in); arena = (uint8_t *) big_alloc(total + ((size_t) 4 << 30));   // address space only behind the weights, the drafter goes there
++        std::atomic<size_t> next{0}; std::atomic<bool> ok{true}; const size_t B = 4u << 20; const int readers = getenv("READERS") ? atoi(getenv("READERS")) : 16;
++        std::vector<std::thread> th; for (int t = 0; t < readers; t++) th.emplace_back([&] { for (size_t i; (i = next.fetch_add(B)) < total; ) if (!whole(arena + i, std::min(B, total - i), start + i)) ok = false; });
++        if (!whole(idx, in, 4096)) ok = false; for (auto & x : th) x.join(); if (!ok) bad(); close(f); In i{idx, arena}; index(i); exact = (const uint16_t *) (arena + h.used); used = (total + 4095) / 4096 * 4096; embed.p = exact + (size_t) VOCAB * D; free(idx); free(first);
++    }
+     void count_bytes() {   // read for one token: everything, but 16 experts per layer
+         bytes_per_token = (size_t) (LAYERS - 1) * EXPERTS * D * 2 + (rough.dims ? rough.block * (VOCAB / 16) + (size_t) rough.dims * D * 2 : head.block * (VOCAB / 16));
+         for (int l = 0; l < LAYERS; l++) { const Layer & L = layers[l]; bytes_per_token += L.kv.block * 32 + L.q_gate.block * 512 + L.out.block * (QD / G) + L.shared.slice * L.shared.n; if (l) bytes_per_token += L.experts[0].slice * L.experts[0].n * TOPK; }
