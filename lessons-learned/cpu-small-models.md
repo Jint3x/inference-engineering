@@ -65,6 +65,8 @@ This corrects the first version of this lesson, which said after one round on Ka
 
 - **A faster model isn't done sooner.** LFM3 decodes twice as fast as MiniCPM5 and writes twice as many tokens.
 - **Do:** set a token limit for thinking models on slow machines, or one stuck task takes most of the time.
+- Two later passes with the faster llama.cpp build gave 19 and 16 of 20 in 23 and 17 minutes. `parse-duration` failed in both, and
+  that was [bad luck, not damage](engine-work.md#bad-luck-or-a-quality-loss).
 - Twenty small tasks of our own: a gap of one or two means nothing. **Confirmed** for coding and for Nanbeige's time. More:
   [agent check][agent].
 
@@ -124,5 +126,5 @@ fixed in the script.
 [dock2]: https://github.com/Jint3x/inference-engineering/blob/6b2c04e/agent-harnesses/minicpm5-docker-c2/README.md
 [avx512]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/avx512-kernels/README.md
 [other]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/other-engines/README.md
-[lspeed]: https://github.com/Jint3x/inference-engineering/blob/dd503e0/small-cpu-model/llama-cpp-speed/README.md
+[lspeed]: https://github.com/Jint3x/inference-engineering/blob/f56c817/small-cpu-model/llama-cpp-speed/README.md
 [engine]: https://github.com/Jint3x/inference-engineering/blob/12ed295/small-cpu-model/custom-engine/README.md
