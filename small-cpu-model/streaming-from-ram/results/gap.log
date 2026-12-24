@@ -1,0 +1,4 @@
+1 words:  25.44 ms, fetches 1.252 GB, so 49.2 GB/s; plain read beside it 58.5 GB/s, that would be 21.42 ms
+2 words:  34.55 ms, fetches 1.620 GB, so 46.9 GB/s; plain read beside it 57.4 GB/s, that would be 28.21 ms
+4 words:  47.90 ms, fetches 2.151 GB, so 44.9 GB/s; plain read beside it 58.2 GB/s, that would be 36.95 ms
+8 words:  78.90 ms, fetches 2.990 GB, so 37.9 GB/s; plain read beside it 58.3 GB/s, that would be 51.33 ms

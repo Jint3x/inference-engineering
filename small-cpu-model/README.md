@@ -56,3 +56,4 @@ MiniCPM5 was chosen on 2026-12-23 for further work, and CPU experiments moved fr
   the newest 6,144 words only makes agent conversations about 6 to 16 % faster.
 - `new-algorithm-search-weights/`: search for an unpublished algorithm around the weights the custom engine reads. None found in seven ideas,
   but exact changes that make short tool results read about a third faster
+- `streaming-from-ram/`: can weights reach the CPU faster by order, placement or parallel reads? Hardly, each core gets about 15 GB/s in any order.

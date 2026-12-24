@@ -1,0 +1,12 @@
+cheap 0 near fetch 1 4     34, 1 words:  22.1  | 4     34, 2 words:  19.4  | 4     34, 4 words:  17.4  | 4     34, 8 words:  10.7
+cheap 0 near fetch 1 4   1088, 1 words:  27.2  | 4   1088, 2 words:  22.9  | 4   1088, 4 words:  17.7  | 4   1088, 8 words:  11.4
+cheap 0 near fetch 1 4 450000, 1 words:  15.6  | 4 450000, 2 words:  15.3  | 4 450000, 4 words:  14.3  | 4 450000, 8 words:  10.9
+cheap 0 near fetch 0 4     34, 1 words:  23.6  | 4     34, 2 words:  19.9  | 4     34, 4 words:  17.3  | 4     34, 8 words:  10.3
+cheap 0 near fetch 0 4   1088, 1 words:  27.1  | 4   1088, 2 words:  23.0  | 4   1088, 4 words:  16.8  | 4   1088, 8 words:  10.4
+cheap 0 near fetch 0 4 450000, 1 words:  14.2  | 4 450000, 2 words:  14.1  | 4 450000, 4 words:  12.9  | 4 450000, 8 words:  10.2
+cheap 1 near fetch 1 4     34, 1 words:  35.2  | 4     34, 2 words:  29.1  | 4     34, 4 words:  20.4  | 4     34, 8 words:  11.7
+cheap 1 near fetch 1 4   1088, 1 words:  41.6  | 4   1088, 2 words:  32.5  | 4   1088, 4 words:  22.1  | 4   1088, 8 words:  11.8
+cheap 1 near fetch 1 4 450000, 1 words:  15.6  | 4 450000, 2 words:  14.9  | 4 450000, 4 words:  15.0  | 4 450000, 8 words:  11.2
+cheap 1 near fetch 0 4     34, 1 words:  36.4  | 4     34, 2 words:  29.2  | 4     34, 4 words:  20.6  | 4     34, 8 words:  11.4
+cheap 1 near fetch 0 4   1088, 1 words:  40.6  | 4   1088, 2 words:  32.7  | 4   1088, 4 words:  22.1  | 4   1088, 8 words:  11.9
+cheap 1 near fetch 0 4 450000, 1 words:  14.5  | 4 450000, 2 words:  14.1  | 4 450000, 4 words:  12.8  | 4 450000, 8 words:  10.2

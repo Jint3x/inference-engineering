@@ -1,0 +1,30 @@
+1 thread, plain                    15.5 GB/s ( 14.6 to  15.7)   0.26 of far+near
+1 thread, far + near fetch         15.8 GB/s ( 13.8 to  16.5)   0.26 of far+near
+1 thread, 4 streams + fetch        15.6 GB/s ( 15.0 to  15.9)   0.26 of far+near
+2 threads, far + near              31.2 GB/s ( 27.1 to  31.8)   0.52 of far+near
+3 threads, far + near              46.3 GB/s ( 44.3 to  48.4)   0.77 of far+near
+plain                              58.0 GB/s ( 52.8 to  61.1)   0.97 of far+near
+near 2K                            61.7 GB/s ( 57.6 to  63.6)   1.03 of far+near
+far 12K + near 1K                  59.4 GB/s ( 58.9 to  63.0)   1.00 of far+near
+far 32K + near 1K                  57.7 GB/s ( 55.7 to  60.0)   0.96 of far+near
+far 64K + near 2K                  59.5 GB/s ( 56.6 to  60.8)   0.97 of far+near
+2 streams plain                    57.2 GB/s ( 54.1 to  59.8)   0.95 of far+near
+4 streams plain                    56.4 GB/s ( 47.4 to  58.9)   0.93 of far+near
+8 streams plain                    53.8 GB/s ( 40.3 to  55.9)   0.90 of far+near
+16 streams plain                   48.0 GB/s ( 45.3 to  49.8)   0.79 of far+near
+2 streams far 8K + 1K              58.6 GB/s ( 45.0 to  61.1)   0.96 of far+near
+4 streams far 4K + 1K              58.7 GB/s ( 56.3 to  61.8)   0.97 of far+near
+8 streams far 2K + 512             56.7 GB/s ( 44.7 to  59.3)   0.94 of far+near
+backwards far + near               60.4 GB/s ( 57.7 to  62.6)   0.99 of far+near
+mixed lines in a page + far        56.6 GB/s ( 55.6 to  61.1)   0.94 of far+near
+tiles plain                        60.6 GB/s ( 57.2 to  64.1)   1.01 of far+near
+tiles far + near                   61.6 GB/s ( 60.3 to  64.0)   1.02 of far+near
+non-temporal 2K                    35.1 GB/s ( 33.6 to  36.6)   0.58 of far+near
+4 KB pages, far + near             58.6 GB/s ( 45.6 to  63.3)   0.99 of far+near
+blocks of 64 KB, far + near        52.6 GB/s ( 50.2 to  54.2)   0.86 of far+near
+blocks of 16 MB, far + near        60.5 GB/s ( 57.1 to  63.8)   1.01 of far+near
+one block shared by 4              58.0 GB/s ( 54.9 to  60.7)   0.96 of far+near
+one 64 KB block shared by 4        49.2 GB/s ( 46.9 to  52.2)   0.82 of far+near
+latency with 0 other cores reading: 126 ns (they read 0.0 GB/s)
+latency with 1 other cores reading: 125 ns (they read 14.4 GB/s)
+latency with 3 other cores reading: 132 ns (they read 47.0 GB/s)
