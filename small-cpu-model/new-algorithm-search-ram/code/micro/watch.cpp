@@ -1,0 +1,10 @@
+// watch SECONDS SLEEP_US EVERY_MS: 4 processors read RAM all the time in slots of 5 ms. Per slot the speed of each. Every EVERY_MS all threads
+// sleep for SLEEP_US (0 = never), to see whether the host then puts them elsewhere. Prints the share of slots by number of slow processors.
+#include "common.h"
+int main(int argc, char ** v) {
+    const double secs = atof(v[1]); const int sl = atoi(v[2]), every = atoi(v[3]); init((size_t) 4 << 30); const int S = secs * 200; std::vector<std::vector<float>> bw(4, std::vector<float>(S)); const double t0 = now() + 0.05;
+    par(4, [&](int c) { const char * p = buf + ((size_t) 1 << 30) * c; size_t at = 0; int last = 0; while (now() < t0); for (int s = 0; s < S; s++) { const double end = t0 + (s + 1) * 0.005; if (sl && s / (every / 5) != last) { last = s / (every / 5); usleep(sl); } size_t n = 0; const double a = now(); double b; do { sink += read_all(p + at, 128 << 10); at = (at + (128 << 10)) % ((size_t) 1 << 30); n += 128 << 10; } while ((b = now()) < end); bw[c][s] = n / (b - a) / 1e9; } });
+    int hist[5] = {}; double sum[5] = {}, all = 0; int changes = 0, prev = -1, pairs[4][4] = {}; for (int s = 0; s < S; s++) { int slow = 0, mask = 0; double t = 0; for (int c = 0; c < 4; c++) { t += bw[c][s]; if (bw[c][s] < 11.5) slow++, mask |= 1 << c; } hist[slow]++; sum[slow] += t; all += t; if (mask != prev) changes++, prev = mask; for (int a = 0; a < 4; a++) for (int b = a + 1; b < 4; b++) if (mask == (1 << a | 1 << b)) pairs[a][b]++; }
+    printf("sleep %5d us every %4d ms: mean %.1f GB/s, slow processors ", sl, every, all / S); for (int k = 0; k < 5; k++) if (hist[k]) printf(" %d: %.1f%% (%.1f)", k, 100. * hist[k] / S, sum[k] / hist[k]); printf(", %d changes, pairs", changes); for (int a = 0; a < 4; a++) for (int b = a + 1; b < 4; b++) if (pairs[a][b]) printf(" %d%d:%d", a, b, pairs[a][b]); printf("\n");
+    if (argc > 4) for (int s = 0; s < S; s += 1) { printf("%d", s * 5); for (int c = 0; c < 4; c++) printf(" %.1f", bw[c][s]); printf("\n"); }
+}

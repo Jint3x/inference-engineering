@@ -1,0 +1,18 @@
+// Do instruction-side prefetches (prefetchit0/1) really bring lines, how fast, and to where? One physical code page, mapped every 32 KB, so that a constant distance walks along the data.
+#include "common.h"
+#include <sys/syscall.h>
+#include <x86intrin.h>
+static char * code; static size_t D1; static double GHZ;
+static void make_code(size_t n, size_t dist, int op, int per_line_nops, bool scramble) {   // op 6 = it1, 7 = it0, 2 = t1 (for comparison)
+    int fd = syscall(SYS_memfd_create, "c", 0); if (ftruncate(fd, 20480)) exit(1); auto * w = (uint8_t *) mmap(nullptr, 20480, 3, MAP_SHARED, fd, 0); size_t at = 0;
+    for (int k = 0; k < 512; k++) { const int line = scramble ? (k / 64) * 64 + (k * 37 + 11) % 64 : k; int32_t d = (int64_t) dist + line * 64 - (int64_t) (at + 7); w[at++] = 0x0f; w[at++] = 0x18; w[at++] = op << 3 | 5; memcpy(w + at, &d, 4); at += 4; for (int i = 0; i < per_line_nops; i++) w[at++] = 0x90; } w[at++] = 0xc3;
+    for (size_t i = 0; i < n / 32768; i++) { munmap(code + i * 32768, 20480); if (mmap(code + i * 32768, 20480, PROT_READ | PROT_EXEC, MAP_SHARED | MAP_FIXED, fd, 0) == MAP_FAILED) { perror("alias"); exit(1); } } close(fd); }
+static double line_ns(const char * p) { unsigned a; _mm_mfence(); _mm_lfence(); const uint64_t t = __rdtscp(&a); _mm_lfence(); (void) *(const volatile char *) p; _mm_lfence(); return (__rdtscp(&a) - t) / GHZ; }
+int main() {
+    const size_t N = (size_t) 1 << 30, C = (size_t) 256 << 20; char * area = (char *) mmap(nullptr, 3 * N, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); area = (char *) (((uintptr_t) area + (2 << 20) - 1) & ~(uintptr_t) ((2 << 20) - 1)); code = area; buf = area + N; madvise(buf, N, MADV_HUGEPAGE); par(4, [&](int t) { for (size_t i = N / 4 * t; i < N / 4 * (t + 1); i += 64) *(uint64_t *) (buf + i) = i; });
+    pin(1); { const uint64_t a = __rdtsc(); const double t = now(); while (now() - t < 0.05); GHZ = (__rdtsc() - a) / 0.05 / 1e9; }
+    auto cold = [&] { sink += read_all(buf + 2 * C, 2 * C); };   // pushes everything else out of the caches
+    for (int op : {6, 7}) for (int nops : {0, 30}) for (int scr : {0, 1}) { make_code(C, N, op, nops, scr); const size_t R = 512 << 10; cold(); double t = 0; int h[4] = {}; for (size_t r = 0; r + R <= C / 8; r += R) { { char * q = buf + (r & ~(size_t) 0x1fffff); if (*q != (char) 0xc3) *q = 0xc3; _mm_mfence(); ((void (*)()) q)(); } const double a = now(); for (size_t i = r; i < r + R; i += 32768) ((void (*)()) (code + i))(); _mm_mfence(); t += now() - a; usleep(20); uint64_t x = r + 1; for (int k = 0; k < 64; k++) { x = x * 6364136223846793005ull + 1442695040888963407ull; const double l = line_ns(buf + r + (x >> 40) % (R / 64) * 64); h[l < 25 ? 0 : l < 60 ? 1 : l < 105 ? 2 : 3]++; } }
+        const double n = h[0] + h[1] + h[2] + h[3]; printf("%-4s %d empty bytes%s: %6.1f GB/s asked for; lines afterwards under 25 ns %4.1f%%, under 60 %4.1f%%, under 105 %4.1f%%, above %4.1f%%\n", op == 6 ? "it1" : op == 7 ? "it0" : "t1", nops, scr ? ", scrambled" : "", C / 8 / t / 1e9, 100 * h[0] / n, 100 * h[1] / n, 100 * h[2] / n, 100 * h[3] / n); fflush(stdout); }
+    cold(); int h[30] = {}; for (int k = 0; k < 4000; k++) h[std::min(29, (int) (line_ns(buf + (size_t) k * 7 * 4096 + 64 * (k % 64)) / 10))]++; printf("cold lines, ns/10:"); for (int x : h) printf(" %d", x); printf("\n"); for (int w = 0; w < 3; w++) sink += read_all(buf, 24 << 20); memset(h, 0, sizeof h); for (int k = 0; k < 4000; k++) h[std::min(29, (int) (line_ns(buf + ((size_t) k * 4096 * 7 + 64 * (k % 64)) % (20 << 20)) / 10))]++; printf("L3 lines, ns/10:"); for (int x : h) printf(" %d", x); printf("\n");
+}
