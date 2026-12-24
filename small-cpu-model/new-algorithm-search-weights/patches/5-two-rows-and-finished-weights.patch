@@ -1,0 +1,410 @@
+diff -urN a/engine.h b/engine.h
+--- a/engine.h	2026-12-23 23:22:43.010572539 +0000
++++ b/engine.h	2026-12-23 23:22:43.013534554 +0000
+@@ -72,11 +72,12 @@
+     static Mat mat(const QMat & m) { Mat r; r.bits = m.bits[0]; r.base = m.base; r.lut = Table(m.levels[r.bits]).lut; r.block = m.block_bytes(0); if (plain(m.levels[r.bits])) r.bits = PAIRS; return r; }
+     void pairs(const Mat & m, uint8_t * p, int blocks, size_t scales) { if (m.bits == PAIRS) pool.run([&](int t) { for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) for (size_t i = scales; i < m.block; i += 256) to_pairs(p + m.block * b + i); }); }
+     Mat keep(const QMat & q) { Mat m = mat(q); uint8_t * p = place(q.data.size()); memcpy(p, q.data.data(), q.data.size()); m.data = p; pairs(m, p, q.blocks(), q.scale_bytes()); return m; }
++    Mat duo(Mat m, const QMat & q) { if (m.bits == PAIRS) { const int n = q.blocks() / 2; pool.run([&](int t) { for (int b = n * t / T; b < n * (t + 1) / T; b++) to_duo(const_cast<uint8_t *>(m.data) + 2 * m.block * b, m.block, q.scale_bytes()); }); m.bits = DUO; } return m; }   // for matrices that strips_mul reads
+     Mlp keep_mlp(const QMat & in, const QMat & q) {   // cuts both matrices into slices of 32 hidden units
+         Mlp m; m.gate_up = mat(in); m.down = mat(q); const int H = q.cols; m.n = H / G; m.slice = 4 * m.gate_up.block + m.down.block; uint8_t * p = place(m.slice * m.n); m.slices = p; const size_t gb = m.gate_up.block;
+         pool.run([&](int t) { for (int s = m.n * t / T; s < m.n * (t + 1) / T; s++) { uint8_t * o = p + m.slice * s; const auto fix = [](const Mat & a, uint8_t * b, size_t scales) { if (a.bits == PAIRS) for (size_t i = scales; i < a.block; i += 256) to_pairs(b + i); };
+-            for (int k = 0; k < 4; k++, o += gb) { memcpy(o, in.data.data() + gb * ((k < 2 ? 0 : H / 16) + 2 * s + k % 2), gb); fix(m.gate_up, o, in.scale_bytes()); } memcpy(o, q.data.data() + m.down.block * s, m.down.block); fix(m.down, o, q.scale_bytes()); } });
+-        return m;
++            for (int k = 0; k < 4; k++, o += gb) { memcpy(o, in.data.data() + gb * ((k < 2 ? 0 : H / 16) + 2 * s + k % 2), gb); fix(m.gate_up, o, in.scale_bytes()); if (m.gate_up.bits == PAIRS && k % 2) to_duo(o - gb, gb, in.scale_bytes()); } memcpy(o, q.data.data() + m.down.block * s, m.down.block); fix(m.down, o, q.scale_bytes()); } });
++        if (m.gate_up.bits == PAIRS) m.gate_up.bits = DUO; return m;
+     }
+ 
+     Engine(const char * path, const std::string & weights_dir, int threads, int ctx, const Widths & widths = {}) : pool(threads), T(threads), max_ctx((ctx + Store::ROUND - 1) / Store::ROUND * Store::ROUND) { load(path, weights_dir, widths); buffers(); }
+@@ -109,7 +110,7 @@
+             if (name == "rough_turn") {   // raw: directions x 2048 BF16, then the mean row and the missing variance per direction as floats
+                 uint8_t * p = place(q.data.size()); memcpy(p, q.data.data(), q.data.size()); rough.turn = (const uint16_t *) p; rough.centre = (const float *) (p + (size_t) q.rows * D * 2); rough.spread = rough.centre + D; continue;
+             }
+-            if (name == "head") head = whole(); else if (kind == "q_gate") layers[l].q_gate = whole(); else if (kind == "k_v") layers[l].kv = whole(); else if (kind == "o") layers[l].out = whole();
++            if (name == "head") head = whole(); else if (kind == "q_gate") layers[l].q_gate = duo(whole(), q); else if (kind == "k_v") layers[l].kv = duo(whole(), q); else if (kind == "o") layers[l].out = whole();
+             else if (ends(kind, ".in")) in = q;
+             else {
+                 Mlp m = keep_mlp(in, q);
+@@ -197,7 +198,7 @@
+     void plan(int t, int l, int M, int pos) {
+         if (tape.off || l > n_layers) return;
+         if (l == n_layers) { plan_output(t); return; }
+-        const Layer & L = layers[l]; Marks & k = mark[l & 1][t]; const int s = 32 * t / T, n = 32 * (t + 1) / T - s;
++        const Layer & L = layers[l]; Marks & k = mark[l & 1][t]; const int s = 16 * t / T * 2, n = 16 * (t + 1) / T * 2 - s;
+         k.kv = tape.push(L.kv.data + L.kv.block * s, L.kv.block * n); const int u0 = 2 * HEADS * t / T, u1 = 2 * HEADS * (t + 1) / T; k.q = tape.push(L.q_gate.data + L.q_gate.block * 8 * u0, L.q_gate.block * 8 * (u1 - u0));
+         const int g0 = QD / G * t / T, g1 = QD / G * (t + 1) / T; k.out = tape.push(L.out.data + L.out.block * g0, L.out.block * (g1 - g0));
+         if (l) { const int e = EXPERTS * t / T; k.route = tape.push(L.router + (size_t) e * D, (size_t) (EXPERTS * (t + 1) / T - e) * D * 2); }
+@@ -207,7 +208,7 @@
+     void plan_output(int t) { if (!rough.dims) return; const int a = rough.dims * t / T, b = rough.dims * (t + 1) / T, c = VOCAB / 16 * t / T, d = VOCAB / 16 * (t + 1) / T; out_mark[t].turn = tape.push(rough.turn + (size_t) a * D, (size_t) (b - a) * D * 2); out_mark[t].words = tape.push(rough.data + rough.block * c, rough.block * (d - c)); }
+     void attention(int t, int l, int M, int pos) {
+         const Layer & L = layers[l]; const Marks & mk = mark[l & 1][t]; const XQ<D> * px[MAX_BATCH]; float * py[MAX_BATCH]; inputs(t, M, L.norm1, px, nullptr);
+-        tape.here(mk.kv); { const int s = 32 * t / T, n = 32 * (t + 1) / T - s; for (int m = 0; m < M; m++) py[m] = kvb + (size_t) m * 2 * KD + s * 16;
++        tape.here(mk.kv); { const int s = 16 * t / T * 2, n = 16 * (t + 1) / T * 2 - s; for (int m = 0; m < M; m++) py[m] = kvb + (size_t) m * 2 * KD + s * 16;
+             #define F(b) strips_mul<b, D>(L.kv.data + L.kv.block * s, L.kv.block, n, L.kv.lut, L.kv.base, px, M, py)
+             BY_BITS(L.kv.bits, F)
+             #undef F
+diff -urN a/kernels.h b/kernels.h
+--- a/kernels.h	2026-12-23 23:22:43.010723277 +0000
++++ b/kernels.h	2026-12-23 23:22:43.014149256 +0000
+@@ -28,11 +28,11 @@
+ 
+ // 4-bit weights without a trellis are stored again when they are loaded: the low halves of a line's 64 bytes are 16 rows x 4 columns, the
+ // high halves the next 4 columns. Unpacking then takes 3 instructions for 128 weights instead of 6.
+-constexpr int PAIRS = 14; template <int B> constexpr int LINES = B == PAIRS ? 4 : B;   // cache lines of one group
++constexpr int PAIRS = 14, DUO = 15; template <int B> constexpr int LINES = B >= PAIRS ? 4 : B;   // cache lines of one group
+ // Windows to unsigned bytes (level + 128)
+ struct Table { __m512i lut; explicit Table(const Levels & l) { alignas(64) uint8_t t[64]; for (int i = 0; i < 64; i++) t[i] = (uint8_t) (l.c[l.bits <= 4 ? i : i & ((1 << l.bits) - 1)] + 128); lut = _mm512_load_si512(t); } };
+ template <int B> struct Spread;
+-template <> struct Spread<PAIRS> {};
++template <> struct Spread<PAIRS> {}; template <> struct Spread<DUO> {};
+ template <int B> struct Spread {   // brings the bytes that a lane (2 rows x 4 columns) needs into it, then cuts out 8 windows (the lookup ignores the top two bits)
+     __m512i place, shift[2]; __mmask64 last;
+     Spread() {
+@@ -45,7 +45,7 @@
+ };
+ // w[k]: 16 rows x 4 columns of unsigned bytes. Reads up to 48 bytes past the end.
+ template <int B> inline __attribute__((always_inline)) void unpack8(const uint8_t * p, const __m512i lut, const Spread<B> & sp, __m512i * w) {
+-    if constexpr (B == PAIRS) {
++    if constexpr (B >= PAIRS) {
+         #pragma GCC unroll 4
+         for (int k = 0; k < 4; k++) { const __m512i z = _mm512_load_si512(p + 64 * k); w[2 * k] = _mm512_permutexvar_epi8(z, lut); w[2 * k + 1] = _mm512_permutexvar_epi8(_mm512_srli_epi16(z, 4), lut); }   // the lookup ignores the top two bits, and the table repeats every 16 entries
+         return;
+@@ -73,16 +73,23 @@
+     return s;
+ }
+ 
+-// One group (32 columns x 16 rows) times M inputs, everything in registers: acc[m] += scale * scale of the input * (w . q - 128 * sum q)
++// One group (32 columns x 16 rows) times M inputs, everything in registers: acc[m] += scale * scale of the input * (w . q - 128 * sum q).
++// A sum of 8 products is a chain of steps that wait for each other, and the core can only look ahead a limited number of steps. So every sum is
++// cut into two chains, and all chains of the M inputs advance together.
+ template <int M> struct Inputs { const int32_t * q[M]; const float * scale[M]; const int32_t * off[M]; };
+ template <int M> inline __attribute__((always_inline)) void group_mul(const __m512i * w, const Inputs<M> & x, int g, const __m512 v, __m512 * acc) {
++    const int32_t * q[M]; __m512i s[M], r[M];
+     #pragma GCC unroll 8
+-    for (int m = 0; m < M; m++) {
+-        const int32_t * q = x.q[m] + g * 8; __m512i s = _mm512_dpbusd_epi32(_mm512_set1_epi32(-x.off[m][g]), w[0], _mm512_set1_epi32(q[0]));
++    for (int m = 0; m < M; m++) { q[m] = x.q[m] + g * 8; s[m] = _mm512_set1_epi32(-x.off[m][g]); r[m] = _mm512_setzero_si512(); }
++    #pragma GCC unroll 4
++    for (int k = 0; k < 8; k += 2) {
+         #pragma GCC unroll 8
+-        for (int k = 1; k < 8; k++) s = _mm512_dpbusd_epi32(s, w[k], _mm512_set1_epi32(q[k]));
+-        acc[m] = _mm512_fmadd_ps(_mm512_cvtepi32_ps(s), _mm512_mul_ps(v, _mm512_set1_ps(x.scale[m][g])), acc[m]);
++        for (int m = 0; m < M; m++) s[m] = _mm512_dpbusd_epi32(s[m], w[k], _mm512_set1_epi32(q[m][k]));
++        #pragma GCC unroll 8
++        for (int m = 0; m < M; m++) r[m] = _mm512_dpbusd_epi32(r[m], w[k + 1], _mm512_set1_epi32(q[m][k + 1]));
+     }
++    #pragma GCC unroll 8
++    for (int m = 0; m < M; m++) acc[m] = _mm512_fmadd_ps(_mm512_cvtepi32_ps(_mm512_add_epi32(s[m], r[m])), _mm512_mul_ps(v, _mm512_set1_ps(x.scale[m][g])), acc[m]);
+ }
+ template <int B, int M, class X> inline void strip_fixed(const uint8_t * sc, const uint8_t * p, int g0, int g1, const __m512i lut, const X * const * x, __m512 * acc) {
+     static const Spread<B> sp; const Spread<B> s = sp; Inputs<M> in; for (int m = 0; m < M; m++) in.q[m] = (const int32_t *) x[m]->q, in.scale[m] = x[m]->scale, in.off[m] = x[m]->off;
+@@ -127,15 +134,56 @@
+         for (int k = 0; k < S; k++) { const uint8_t * q = p + block * k; fetch_ahead<B>(q, PF_ROWS); __m512i w[8]; unpack8<B>(q, lut, s, w); group_mul<M>(w, in, g, scale_values(_mm_load_si128((const __m128i *) (blk + block * k + 16 * g))), a[k]); }
+     const __m512 bs = _mm512_set1_ps(base); for (int k = 0; k < S; k++) for (int m = 0; m < M; m++) _mm512_storeu_ps(y[m] + 16 * k, _mm512_mul_ps(a[k][m], bs));
+ }
++// Two groups with the same inputs times M words. The core can only look ahead a limited number of steps, and a product needs 8 steps that wait for
++// each other. So the columns are the outer loop, and up to 2 x M sums that don't depend on each other are always under way. p: codes of the first
++// group, then of the second. The results are the same as those of group_mul.
++template <int M> inline __attribute__((always_inline)) void duo_mul(const uint8_t * p, const __m512i lut, const int32_t * const * q, const int32_t * off, const __m512 * f, const __m512 v0, const __m512 v1, __m512 * a, __m512 * b) {
++    __m512i s[M], r[M];
++    #pragma GCC unroll 8
++    for (int m = 0; m < M; m++) s[m] = r[m] = _mm512_set1_epi32(off[m]);
++    #pragma GCC unroll 4
++    for (int k = 0; k < 4; k++) { const __m512i x = _mm512_load_si512(p + 64 * k), y = _mm512_load_si512(p + 256 + 64 * k);
++        #pragma GCC unroll 2
++        for (int h = 0; h < 2; h++) { const __m512i c = _mm512_permutexvar_epi8(h ? _mm512_srli_epi16(x, 4) : x, lut), d = _mm512_permutexvar_epi8(h ? _mm512_srli_epi16(y, 4) : y, lut);
++            #pragma GCC unroll 8
++            for (int m = 0; m < M; m++) { const __m512i i = _mm512_set1_epi32(q[m][2 * k + h]); s[m] = _mm512_dpbusd_epi32(s[m], c, i); r[m] = _mm512_dpbusd_epi32(r[m], d, i); } } }
++    #pragma GCC unroll 8
++    for (int m = 0; m < M; m++) { a[m] = _mm512_fmadd_ps(_mm512_cvtepi32_ps(s[m]), _mm512_mul_ps(v0, f[m]), a[m]); b[m] = _mm512_fmadd_ps(_mm512_cvtepi32_ps(r[m]), _mm512_mul_ps(v1, f[m]), b[m]); }
++}
++// Two strips stored together (scales of both, then their groups in turns) times M words: y[m][0..31]
++template <int M, class X> inline void duo_strips(const uint8_t * blk, int groups, const __m512i lut, float base, const X * const * x, float * const * y) {
++    __m512 a[M], b[M]; for (int m = 0; m < M; m++) a[m] = b[m] = _mm512_setzero_ps(); const size_t sb = (groups * 16 + 63) / 64 * 64; const uint8_t * p = blk + 2 * sb;
++    Tape & tp = tape; const int near = tp.off ? PF_ROWS : TAPE_NEAR; for (int i = tp.off ? near - (int) (2 * sb) : 0; i < near; i += 64) _mm_prefetch((const char *) p + i, _MM_HINT_T0); if (!tp.off) tp.tick(groups / 2);
++    for (int g = 0; g < groups; g++, p += 512) {
++        fetch_ahead<DUO>(p, near); fetch_ahead<DUO>(p + 256, near); tp.tick(8); const int32_t * q[M]; int32_t off[M]; __m512 f[M];
++        #pragma GCC unroll 8
++        for (int m = 0; m < M; m++) { q[m] = (const int32_t *) x[m]->q + g * 8; off[m] = -x[m]->off[g]; f[m] = _mm512_set1_ps(x[m]->scale[g]); }
++        duo_mul<M>(p, lut, q, off, f, scale_values(_mm_load_si128((const __m128i *) (blk + 16 * g))), scale_values(_mm_load_si128((const __m128i *) (blk + sb + 16 * g))), a, b);
++    }
++    const __m512 bs = _mm512_set1_ps(base); for (int m = 0; m < M; m++) { _mm512_storeu_ps(y[m], _mm512_mul_ps(a[m], bs)); _mm512_storeu_ps(y[m] + 16, _mm512_mul_ps(b[m], bs)); }
++}
++// Brings two strips of `block` bytes, one after the other at p, into that order
++inline void to_duo(uint8_t * p, size_t block, size_t sb) { std::vector<uint8_t> c(p, p + 2 * block); memcpy(p + sb, c.data() + block, sb); for (size_t i = 0; i < block - sb; i += 256) { memcpy(p + 2 * sb + 2 * i, c.data() + sb + i, 256); memcpy(p + 2 * sb + 2 * i + 256, c.data() + block + sb + i, 256); } }
++
+ // `count` strips one after the other in memory times M inputs: y[m][0..16*count-1]
+ template <int B, int N> inline void strips_mul(const uint8_t * blk, size_t block, int count, const __m512i lut, float base, const XQ<N> * const * x, int M, float * const * y) {
+-    float * o[128]; const int S = M <= WAYS_UP_TO ? WAYS_ROWS : 1; int s = 0;
++    float * o[128];
++    if constexpr (B == DUO) {
++        for (int s = 0; s < count; s += 2) for (int m = 0; m < M; m += 8) { for (int k = m; k < std::min(M, m + 8); k++) o[k - m] = y[k] + 16 * s;
++            #define F(k) duo_strips<k>(blk + block * s, N / G, lut, base, x + m, o)
++            BY_INPUTS(M - m, F)
++            #undef F
++        }
++        return;
++    } else {
++    const int S = M <= WAYS_UP_TO ? WAYS_ROWS : 1; int s = 0;
+     for (; S > 1 && s + S <= count; s += S) { for (int m = 0; m < M; m++) o[m] = y[m] + 16 * s;
+         #define F(m) if (S == 2) strips_fixed<B, m, 2>(blk + block * s, block, N / G, lut, base, x, o); else strips_fixed<B, m, 4>(blk + block * s, block, N / G, lut, base, x, o)
+         BY_INPUTS(M, F)
+         #undef F
+     }
+     for (; s < count; s++) { for (int m = 0; m < M; m++) o[m] = y[m] + 16 * s; strip_mul<B, N>(blk + block * s, lut, base, x, M, o); }
++    }
+ }
+ 
+ // S strips of different width per column group (the rough output layer), `step` bytes apart, at the same time: acc[k][m] += strip k times input m
+@@ -159,6 +207,14 @@
+ template <int B, int M> inline void column_fixed(const uint8_t * blk, const __m512i lut, float base, int strips, const GroupX * x, float * const * y) {
+     static const Spread<B> sp; const Spread<B> sq = sp; const uint8_t * sc = blk, * p = blk + (strips * 16 + 63) / 64 * 64; Inputs<M> in; float f[M]; for (int m = 0; m < M; m++) in.q[m] = (const int32_t *) x[m].q, f[m] = x[m].scale * base, in.scale[m] = &f[m], in.off[m] = &x[m].off;
+     Tape & tp = tape; const bool first = !tp.off && x[0].first; const int near = tp.off ? PF_COLS : TAPE_NEAR; for (int i = 0; i < near; i += 64) _mm_prefetch((const char *) p + i, _MM_HINT_T0); if (first) tp.tick(strips / 4);
++    if constexpr (B == PAIRS) {   // two strips at a time (their number is even)
++        const int32_t * q[M]; int32_t off[M]; __m512 fs[M]; for (int m = 0; m < M; m++) q[m] = in.q[m], off[m] = -x[m].off, fs[m] = _mm512_set1_ps(f[m]);
++        for (int s = 0; s < strips; s += 2, p += 512) {
++            fetch_ahead<B>(p, near); fetch_ahead<B>(p + 256, near); if (first) tp.tick(8); __m512 a[M], b[M]; for (int m = 0; m < M; m++) a[m] = _mm512_load_ps(y[m] + 16 * s), b[m] = _mm512_load_ps(y[m] + 16 * s + 16);
++            duo_mul<M>(p, lut, q, off, fs, scale_values(_mm_load_si128((const __m128i *) (sc + 16 * s))), scale_values(_mm_load_si128((const __m128i *) (sc + 16 * s + 16))), a, b); for (int m = 0; m < M; m++) { _mm512_store_ps(y[m] + 16 * s, a[m]); _mm512_store_ps(y[m] + 16 * s + 16, b[m]); }
++        }
++        return;
++    }
+     for (int s = 0; s < strips; s++, p += 64 * LINES<B>) {
+         fetch_ahead<B>(p, near); if (first) tp.tick(LINES<B>); __m512i w[8]; unpack8<B>(p, lut, sq, w); __m512 a[M]; for (int m = 0; m < M; m++) a[m] = _mm512_load_ps(y[m] + 16 * s);
+         group_mul<M>(w, in, 0, scale_values(_mm_load_si128((const __m128i *) (sc + 16 * s))), a); for (int m = 0; m < M; m++) _mm512_store_ps(y[m] + 16 * s, a[m]);
+@@ -219,7 +275,7 @@
+         for (int m = 0; m < M; m++) { const __m512 f = _mm512_set1_ps(scale[m] * base); float * o = y[m] + 16 * s0; for (int i = 0; i < n; i++) _mm512_store_ps(o + 16 * i, _mm512_fmadd_ps(_mm512_cvtepi32_ps(c[(size_t) i * M + m]), _mm512_mul_ps(scale_values(_mm_load_si128((const __m128i *) (sc + 16 * (s0 + i)))), f), _mm512_load_ps(o + 16 * i))); }
+     }
+ }
+-#define BY_BITS(b, call) switch (b) { case 2: call(2); break; case 3: call(3); break; case 4: call(4); break; case 5: call(5); break; case PAIRS: call(PAIRS); break; default: call(6); }
++#define BY_BITS(b, call) switch (b) { case 2: call(2); break; case 3: call(3); break; case 4: call(4); break; case 5: call(5); break; case PAIRS: call(PAIRS); break; case DUO: call(DUO); break; default: call(6); }
+ 
+ inline __m512 exp_ps(__m512 x) {
+     x = _mm512_min_ps(_mm512_max_ps(x, _mm512_set1_ps(-87.3f)), _mm512_set1_ps(88.f));
+diff -urN a/reader.h b/reader.h
+--- a/reader.h	2026-12-23 23:22:43.010804830 +0000
++++ b/reader.h	2026-12-23 23:22:43.015277951 +0000
+@@ -9,75 +9,105 @@
+     Engine & e; int M = 0, blocks = 0, pos = 0;
+     char * wide = nullptr;              // inputs all tokens share: [block of 16 tokens][group of 32 columns][16 tokens][32 BF16]
+     std::vector<char *> own, weights;   // per thread: inputs of one expert, unpacked weights
+-    std::vector<float *> sums, hid, acc; std::vector<uint16_t *> hid16;
++    struct Finished; std::vector<float *> sums, acc; std::vector<char *> hid; uint16_t * flat = nullptr; std::vector<Finished *> ta, tb;   // hid: hidden values as tiles; ta, tb: finished weights of the two matrices in use
+     std::vector<Partial *> seen; float * qg, * kvb, * z, * x, * xn; std::atomic<int> next{0};
+     struct Job { int e, from, n; }; std::vector<Job> jobs; std::vector<int> who; std::vector<float> how;
+ 
+     explicit Reader(Engine & en) : e(en) {
+         if (!e.store.K) return; auto fl = [](size_t n) { return (float *) big_alloc(n * 4); };
+         wide = (char *) big_alloc((size_t) MOST * QD * 2); const int units = std::max(EH, (DENSE_H / G + e.T - 1) / e.T * G);   // hidden units of one thread: the first layer is not split into experts
+-        for (int t = 0; t < e.T; t++) { own.push_back((char *) big_alloc((size_t) MOST * D * 2)); weights.push_back((char *) big_alloc(256 << 10)); sums.push_back(fl((size_t) MOST * 32)); hid.push_back(fl((size_t) MOST * units)); hid16.push_back((uint16_t *) big_alloc((size_t) MOST * units * 2)); acc.push_back(fl((size_t) MOST * D)); }
++        for (int t = 0; t < e.T; t++) { own.push_back((char *) big_alloc((size_t) MOST * D * 2)); weights.push_back((char *) big_alloc(256 << 10)); sums.push_back(fl((size_t) MOST * 64)); hid.push_back((char *) big_alloc((size_t) MOST * units * 2)); ta.push_back((Finished *) big_alloc(sizeof(Finished))); tb.push_back((Finished *) big_alloc(sizeof(Finished))); acc.push_back(fl((size_t) MOST * D)); }
+         for (int t = 0; t < e.T; t++) seen.push_back((Partial *) big_alloc(Store::TOGETHER * sizeof(Partial)));
+-        x = fl((size_t) MOST * D); xn = fl((size_t) MOST * D); qg = fl((size_t) MOST * 2 * QD); kvb = fl((size_t) MOST * 2 * KD); z = fl((size_t) MOST * QD);
++        flat = (uint16_t *) big_alloc((size_t) MOST * QD * 2); x = fl((size_t) MOST * D); xn = fl((size_t) MOST * D); qg = fl((size_t) MOST * 2 * QD); kvb = fl((size_t) MOST * 2 * KD); z = fl((size_t) MOST * QD);
+     }
+     bool ready() const { return wide; }
+ 
+-    // tiles: 0, 1 results of tokens block a with strips 0, 1; 2, 3 the same for the next block; 4, 5 tokens; 6, 7 weights
+-    // One group (16 rows x 32 columns) as a tile: 16 pairs of columns x 16 rows
+-    template <int B> static inline __attribute__((always_inline)) void tile(const uint8_t * p, const __m512i sl, const Spread<B> & sp, const __m512 v, __m512i * o) {
+-        __m512i w[8]; unpack8<B>(p, sl, sp, w); const __mmask32 odd = 0xaaaaaaaa;
+-        #pragma GCC unroll 8
+-        for (int k = 0; k < 8; k++) {
+-            const __m512 a = _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_srai_epi32(_mm512_slli_epi32(w[k], 24), 24)), v), b = _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_srai_epi32(_mm512_slli_epi32(w[k], 16), 24)), v);
+-            const __m512 c = _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_srai_epi32(_mm512_slli_epi32(w[k], 8), 24)), v), d = _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_srai_epi32(w[k], 24)), v);
+-            _mm512_store_si512(o + 2 * k, _mm512_mask_blend_epi16(odd, _mm512_srli_epi32(to_bf16(a), 16), to_bf16(b))); _mm512_store_si512(o + 2 * k + 1, _mm512_mask_blend_epi16(odd, _mm512_srli_epi32(to_bf16(c), 16), to_bf16(d)));
+-        }
+-    }
+-    // sum[n x 32] += n tokens (packed, `stride` bytes from block to block) times gc groups of two strips (tiles at w: group, strip)
+-    AMXB static void multiply(const char * in, size_t stride, int n, const char * w, int gc, float * sum) {
+-        for (int m = 0; m < n; m += 32) {
+-            const int left = std::min(32, n - m), r = left > 16 ? left - 16 : 0; const char * a = in + stride * (m / 16), * b = a + stride; float * s = sum + (size_t) m * 32; tile_shape(r ? r : 16);
+-            if (left < 16) { tile_shape(left); _tile_loadd(2, s, 128); _tile_loadd(3, s + 16, 128); for (int g = 0; g < gc; g++) { _tile_loadd(5, a + g * TB, 64); _tile_loadd(6, w + g * 2 * TB, 64); _tile_loadd(7, w + (g * 2 + 1) * TB, 64); _tile_dpbf16ps(2, 5, 6); _tile_dpbf16ps(3, 5, 7); } _tile_stored(2, s, 128); _tile_stored(3, s + 16, 128); continue; }
+-            _tile_loadd(0, s, 128); _tile_loadd(1, s + 16, 128); if (r) { _tile_loadd(2, s + 16 * 32, 128); _tile_loadd(3, s + 16 * 32 + 16, 128); }
+-            for (int g = 0; g < gc; g++) { _tile_loadd(6, w + g * 2 * TB, 64); _tile_loadd(7, w + (g * 2 + 1) * TB, 64); _tile_loadd(4, a + g * TB, 64); _tile_dpbf16ps(0, 4, 6); _tile_dpbf16ps(1, 4, 7); if (r) { _tile_loadd(5, b + g * TB, 64); _tile_dpbf16ps(2, 5, 6); _tile_dpbf16ps(3, 5, 7); } }
+-            _tile_stored(0, s, 128); _tile_stored(1, s + 16, 128); if (r) { _tile_stored(2, s + 16 * 32, 128); _tile_stored(3, s + 16 * 32 + 16, 128); }
+-        }
+-    }
+-    // Two strips (stored one after the other) times n tokens -> sum[n x 32]. cols: input width
+-    template <int B> void two_strips(int t, const uint8_t * blk, size_t block, const __m512i lut, float base, int cols, const char * in, int n, float * sum) {
+-        static const Spread<B> sp; const Spread<B> s = sp; const __m512i sl = signed_levels(lut); const int groups = cols / G; const size_t sb = (groups * 16 + 63) / 64 * 64; __m512i * w = (__m512i *) weights[t]; const __m512 bs = _mm512_set1_ps(base); memset(sum, 0, (size_t) n * 128);
++    // Weights are the first operand of the tile product: one row of a weight tile is one output row times 32 columns, and exactly that stretch has
++    // one scale. So all BF16 values that a matrix can have are 256 scales x 16 levels, and 32 weights take one table row and one lookup.
++    struct Finished {
++        alignas(64) uint16_t v[256][16];
++        void make(const Mat & m) {
++            alignas(64) int8_t l[64]; _mm512_store_si512(l, signed_levels(m.lut)); alignas(64) uint8_t id[16]; alignas(64) float f[16]; const __m512 levels = _mm512_cvtepi32_ps(_mm512_cvtepi8_epi32(_mm_load_si128((const __m128i *) l)));
++            for (int c = 0; c < 256; c += 16) { for (int i = 0; i < 16; i++) id[i] = c + i; _mm512_store_ps(f, _mm512_mul_ps(scale_values(_mm_load_si128((const __m128i *) id)), _mm512_set1_ps(m.base))); for (int i = 0; i < 16; i++) _mm256_store_si256((__m256i *) v[c + i], pack_bf16(_mm512_mul_ps(levels, _mm512_set1_ps(f[i])))); }
++        }
++    };
++    struct Cut { alignas(64) uint8_t place[4][64]; alignas(64) uint16_t shift[32]; Cut() { for (int r = 0; r < 4; r++) for (int w = 0; w < 32; w++) place[r][2 * w] = r * 16 + w / 8 * 4 + w % 4, place[r][2 * w + 1] = 0; for (int w = 0; w < 32; w++) shift[w] = w / 4 % 2 * 4; } };
++    // One group (16 rows x 32 columns) as a tile: 16 rows x 32 columns. p: codes, sc: the 16 scales
++    template <int B> static inline __attribute__((always_inline)) void tile(const uint8_t * p, const uint8_t * sc, const Mat & m, const Finished & f, const Cut & c, const Spread<B> & sp, __m512i * o) {
++        if constexpr (B >= PAIRS) {
++            const __m512i a = _mm512_load_si512(p), b = _mm512_load_si512(p + 64), d = _mm512_load_si512(p + 128), e = _mm512_load_si512(p + 192), sh = _mm512_load_si512(c.shift);
++            const __m512i x = _mm512_unpacklo_epi32(a, b), y = _mm512_unpackhi_epi32(a, b), z = _mm512_unpacklo_epi32(d, e), w = _mm512_unpackhi_epi32(d, e);
++            const __m512i q[4] = {_mm512_unpacklo_epi64(x, z), _mm512_unpackhi_epi64(x, z), _mm512_unpacklo_epi64(y, w), _mm512_unpackhi_epi64(y, w)};   // q[i]: rows i, i + 4, i + 8, i + 12, 16 bytes each
++            #pragma GCC unroll 4
++            for (int i = 0; i < 4; i++)
++                #pragma GCC unroll 4
++                for (int l = 0; l < 4; l++) { const int r = l * 4 + i; const __m512i t = _mm512_broadcast_i64x4(_mm256_load_si256((const __m256i *) f.v[sc[r]])); _mm512_store_si512(o + r, _mm512_permutexvar_epi16(_mm512_srlv_epi16(_mm512_permutexvar_epi8(_mm512_load_si512(c.place[l]), q[i]), sh), t)); }   // the lookup ignores all but 5 bits, and the table is there twice
++        } else {
++            __m512i w[8]; unpack8<B>(p, signed_levels(m.lut), sp, w); const __mmask32 odd = 0xaaaaaaaa; const __m512 v = _mm512_mul_ps(scale_values(_mm_load_si128((const __m128i *) sc)), _mm512_set1_ps(m.base));
++            for (int k = 0; k < 8; k++) {
++                const __m512 a = _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_srai_epi32(_mm512_slli_epi32(w[k], 24), 24)), v), b = _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_srai_epi32(_mm512_slli_epi32(w[k], 16), 24)), v);
++                const __m512 d = _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_srai_epi32(_mm512_slli_epi32(w[k], 8), 24)), v), e = _mm512_mul_ps(_mm512_cvtepi32_ps(_mm512_srai_epi32(w[k], 24)), v);
++                o[2 * k] = _mm512_mask_blend_epi16(odd, _mm512_srli_epi32(to_bf16(a), 16), to_bf16(b)); o[2 * k + 1] = _mm512_mask_blend_epi16(odd, _mm512_srli_epi32(to_bf16(d), 16), to_bf16(e));
++            }
++            turn(o);
++        }
++    }
++    // 16 x 16 numbers of 32 bits: rows to columns
++    static inline __attribute__((always_inline)) void turn(__m512i * o) {
++        __m512i a[16], b[16];
++        for (int i = 0; i < 16; i += 2) { a[i] = _mm512_unpacklo_epi32(o[i], o[i + 1]); a[i + 1] = _mm512_unpackhi_epi32(o[i], o[i + 1]); }
++        for (int i = 0; i < 16; i += 4) { b[i] = _mm512_unpacklo_epi64(a[i], a[i + 2]); b[i + 1] = _mm512_unpackhi_epi64(a[i], a[i + 2]); b[i + 2] = _mm512_unpacklo_epi64(a[i + 1], a[i + 3]); b[i + 3] = _mm512_unpackhi_epi64(a[i + 1], a[i + 3]); }
++        for (int i = 0; i < 4; i++) { const __m512i p = _mm512_shuffle_i32x4(b[i], b[i + 4], 0x88), q = _mm512_shuffle_i32x4(b[i], b[i + 4], 0xdd), r = _mm512_shuffle_i32x4(b[i + 8], b[i + 12], 0x88), s = _mm512_shuffle_i32x4(b[i + 8], b[i + 12], 0xdd); o[i] = _mm512_shuffle_i32x4(p, r, 0x88); o[i + 8] = _mm512_shuffle_i32x4(p, r, 0xdd); o[i + 4] = _mm512_shuffle_i32x4(q, s, 0x88); o[i + 12] = _mm512_shuffle_i32x4(q, s, 0xdd); }
++    }
++    // tiles: 0, 1 results of word block b with strips 0, 1; 2, 3 the same for the next block; 4, 5 weights; 6, 7 words
++    // sum[block][strip] (tiles of 16 rows x 16 words) += gc groups of two strips (tiles at w: group, strip) times the words (`stride` bytes from block to block)
++    AMXB static void multiply(const char * in, size_t stride, int bl, const char * w, int gc, char * sum) {
++        tile_shape(16);
++        for (int b = 0; b < bl; b += 2) { const bool two = b + 1 < bl; const char * x = in + stride * b, * y = x + stride; char * s = sum + (size_t) b * 2 * TB;
++            _tile_loadd(0, s, 64); _tile_loadd(1, s + TB, 64); if (two) { _tile_loadd(2, s + 2 * TB, 64); _tile_loadd(3, s + 3 * TB, 64); }
++            for (int g = 0; g < gc; g++) { _tile_loadd(4, w + g * 2 * TB, 64); _tile_loadd(5, w + (g * 2 + 1) * TB, 64); _tile_loadd(6, x + g * TB, 64); _tile_dpbf16ps(0, 4, 6); _tile_dpbf16ps(1, 5, 6); if (two) { _tile_loadd(7, y + g * TB, 64); _tile_dpbf16ps(2, 4, 7); _tile_dpbf16ps(3, 5, 7); } }
++            _tile_stored(0, s, 64); _tile_stored(1, s + TB, 64); if (two) { _tile_stored(2, s + 2 * TB, 64); _tile_stored(3, s + 3 * TB, 64); } }
++    }
++    static inline __attribute__((always_inline)) void ahead(const uint8_t * p, int lines, int near, int far) { for (int i = 0; i < lines; i++) { _mm_prefetch((const char *) p + near + 64 * i, _MM_HINT_T0); _mm_prefetch((const char *) p + far + 64 * i, _MM_HINT_T1); } }
++    // Two strips (stored one after the other) times bl blocks of words. cols: input width
++    template <int B> void two_strips(int t, const uint8_t * blk, size_t block, const Mat & m, const Finished & f, int cols, const char * in, int bl, float * sum) {
++        static const Spread<B> sp; static const Cut cut; const int groups = cols / G; const size_t sb = (groups * 16 + 63) / 64 * 64; __m512i * w = (__m512i *) weights[t]; memset(sum, 0, (size_t) bl * 2 * TB);
+         for (int g0 = 0; g0 < groups; g0 += GC) { const int gc = std::min(GC, groups - g0);
+-            for (int k = 0; k < 2; k++) { const uint8_t * b = blk + block * k, * p = b + sb + (size_t) g0 * 64 * LINES<B>; for (int g = 0; g < gc; g++, p += 64 * LINES<B>) { fetch_ahead<B>(p, 2048); tile<B>(p, sl, s, _mm512_mul_ps(scale_values(_mm_load_si128((const __m128i *) (b + 16 * (g0 + g)))), bs), w + (g * 2 + k) * 16); } }
+-            multiply(in + (size_t) g0 * TB, (size_t) groups * TB, n, (const char *) w, gc, sum); }
++            for (int k = 0; k < 2; k++) { const uint8_t * sc = blk + (B == DUO ? sb : block) * k, * p = B == DUO ? blk + 2 * sb + (size_t) (2 * g0 + k) * 256 : sc + sb + (size_t) g0 * 64 * LINES<B>; for (int g = 0; g < gc; g++, p += B == DUO ? 512 : 64 * LINES<B>) { ahead(p, LINES<B>, 1024, 12288); tile<B>(p, sc + 16 * (g0 + g), m, f, cut, sp, w + (g * 2 + k) * 16); } }
++            multiply(in + (size_t) g0 * TB, (size_t) groups * TB, bl, (const char *) w, gc, (char *) sum); }
+     }
+     // Two strips of a matrix stored by column groups, `block` bytes apart
+-    template <int B> void two_strips_cols(int t, const uint8_t * first, size_t block, const __m512i lut, float base, int groups, int s0, const char * in, int n, float * sum) {
+-        static const Spread<B> sp; const Spread<B> s = sp; const __m512i sl = signed_levels(lut); __m512i * w = (__m512i *) weights[t]; const __m512 bs = _mm512_set1_ps(base); memset(sum, 0, (size_t) n * 128);
++    template <int B> void two_strips_cols(int t, const uint8_t * first, size_t block, const Mat & m, const Finished & f, int groups, int s0, const char * in, int bl, float * sum) {
++        static const Spread<B> sp; static const Cut cut; __m512i * w = (__m512i *) weights[t]; memset(sum, 0, (size_t) bl * 2 * TB);
+         for (int g0 = 0; g0 < groups; g0 += GC) { const int gc = std::min(GC, groups - g0);
+-            for (int g = 0; g < gc; g++) for (int k = 0; k < 2; k++) { const uint8_t * b = first + block * (g0 + g), * p = b + D + (size_t) (s0 + k) * 64 * LINES<B>; fetch_ahead<B>(p, 2 * 64 * LINES<B>); tile<B>(p, sl, s, _mm512_mul_ps(scale_values(_mm_load_si128((const __m128i *) (b + 16 * (s0 + k)))), bs), w + (g * 2 + k) * 16); }
+-            multiply(in + (size_t) g0 * TB, (size_t) groups * TB, n, (const char *) w, gc, sum); }
+-    }
+-    // Row `m` of the inputs (cols floats) into its place in the packed tiles
+-    static void pack(const float * v, int cols, int m, char * out) {
+-        char * o = out + (size_t) (m / 16) * (cols / G) * TB + (m % 16) * 64; const __m512i idx = _mm512_setr_epi32(0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30); (void) idx;
+-        for (int g = 0; g < cols / G; g++, o += TB) { const __m256i a = _mm512_cvtepi32_epi16(_mm512_srli_epi32(to_bf16(_mm512_loadu_ps(v + g * G)), 16)), b = _mm512_cvtepi32_epi16(_mm512_srli_epi32(to_bf16(_mm512_loadu_ps(v + g * G + 16)), 16)); _mm512_store_si512(o, _mm512_inserti64x4(_mm512_castsi256_si512(a), b, 1)); }
++            for (int g = 0; g < gc; g++) for (int k = 0; k < 2; k++) { const uint8_t * b = first + block * (g0 + g), * p = b + D + (size_t) (s0 + k) * 64 * LINES<B>; ahead(p, LINES<B>, 2 * 64 * LINES<B>, 6 * 64 * LINES<B>); tile<B>(p, b + 16 * (s0 + k), m, f, cut, sp, w + (g * 2 + k) * 16); }
++            multiply(in + (size_t) g0 * TB, (size_t) groups * TB, bl, (const char *) w, gc, (char *) sum); }
+     }
++    // Up to 16 rows of BF16 numbers into the tiles of one block: [group of 32 columns][16 pairs of columns][16 words][2]
++    static void pack(const uint16_t * const * row, int n, int cols, char * out) {
++        for (int g = 0; g < cols / G; g++, out += TB) { __m512i a[16]; for (int m = 0; m < 16; m++) a[m] = m < n ? _mm512_load_si512(row[m] + g * G) : _mm512_setzero_si512(); turn(a); for (int i = 0; i < 16; i++) _mm512_store_si512(out + 64 * i, a[i]); }
++    }
++    static void to_flat(const float * v, int cols, uint16_t * o) { for (int i = 0; i < cols; i += 32) { _mm256_store_si256((__m256i *) (o + i), pack_bf16(_mm512_loadu_ps(v + i))); _mm256_store_si256((__m256i *) (o + i + 16), pack_bf16(_mm512_loadu_ps(v + i + 16))); } }
++    // Block b of the words' numbers v[M x cols]: as BF16 rows, and as tiles in `wide`
++    void wide_block(const float * v, int cols, int b) { const uint16_t * row[16]; const int n = std::min(16, M - b * 16); for (int k = 0; k < n; k++) { uint16_t * o = flat + (size_t) (b * 16 + k) * cols; to_flat(v + (size_t) (b * 16 + k) * cols, cols, o); row[k] = o; } pack(row, n, cols, wide + (size_t) b * (cols / G) * TB); }
++    // Results of two strips as one row of 32 numbers per word
++    template <class Put> static inline __attribute__((always_inline)) void by_words(const float * sum, int n, Put put) { for (int m = 0; m < n; m += 16) for (int k = 0; k < 2; k++) { __m512i a[16]; for (int i = 0; i < 16; i++) a[i] = _mm512_load_si512(sum + (size_t) m * 32 + k * 256 + i * 16); turn(a); for (int i = 0; i < std::min(16, n - m); i++) put(m + i, k * 16, a[i]); } }
+ 
+     AMXB void attention(int t, int l, bool store_only = false) {   // store_only: just the keys and values
+         const Layer & L = e.layers[l]; const int T = e.T; Pool & P = e.pool; float * sum = sums[t];
+-        for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) for (int m = b * 16; m < std::min(M, b * 16 + 16); m++) { Engine::norm(x + (size_t) m * D, L.norm1, xn + (size_t) m * D); pack(xn + (size_t) m * D, D, m, wide); }
+-        P.barrier();
++        for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) for (int m = b * 16; m < std::min(M, b * 16 + 16); m++) { Engine::norm(x + (size_t) m * D, L.norm1, xn + (size_t) m * D); if (m % 16 == 15 || m == M - 1) wide_block(xn, D, b); }
++        P.barrier(); Finished & f = *ta[t]; f.make(L.kv);
+         for (int s = 16 * t / T; s < 16 * (t + 1) / T; s++) {
+-            #define F(b) two_strips<b>(t, L.kv.data + L.kv.block * 2 * s, L.kv.block, L.kv.lut, L.kv.base, D, wide, M, sum)
++            #define F(b) two_strips<b>(t, L.kv.data + L.kv.block * 2 * s, L.kv.block, L.kv, f, D, wide, blocks, sum)
+             BY_BITS(L.kv.bits, F)
+             #undef F
+-            for (int m = 0; m < M; m++) memcpy(kvb + (size_t) m * 2 * KD + s * 32, sum + (size_t) m * 32, 128);
++            by_words(sum, M, [&](int m, int k, __m512i v) { _mm512_storeu_si512(kvb + (size_t) m * 2 * KD + s * 32 + k, v); });
+         }
+-        if (!store_only) for (int s = 256 * t / T; s < 256 * (t + 1) / T; s++) {
+-            #define F(b) two_strips<b>(t, L.q_gate.data + L.q_gate.block * 2 * s, L.q_gate.block, L.q_gate.lut, L.q_gate.base, D, wide, M, sum)
++        f.make(L.q_gate); if (!store_only) for (int s = 256 * t / T; s < 256 * (t + 1) / T; s++) {
++            #define F(b) two_strips<b>(t, L.q_gate.data + L.q_gate.block * 2 * s, L.q_gate.block, L.q_gate, f, D, wide, blocks, sum)
+             BY_BITS(L.q_gate.bits, F)
+             #undef F
+-            for (int m = 0; m < M; m++) memcpy(qg + (size_t) m * 2 * QD + s * 32, sum + (size_t) m * 32, 128);
++            by_words(sum, M, [&](int m, int k, __m512i v) { _mm512_storeu_si512(qg + (size_t) m * 2 * QD + s * 32 + k, v); });
+         }
+         P.barrier();
+         for (int m = M * t / T; m < M * (t + 1) / T; m++) { float * kv = kvb + (size_t) m * 2 * KD; e.store_kv(l, pos + m, kv); if (!store_only) for (int h = 0; h < HEADS; h++) Engine::rope(qg + (size_t) m * 2 * QD + h * 2 * HD, pos + m); }
+@@ -86,13 +116,13 @@
+         if (t == 0) next = 0; P.barrier();
+         for (int b; (b = next.fetch_add(Store::TOGETHER)) < M;) look_back(t, l, b, std::min(M, b + Store::TOGETHER));
+         P.barrier();
+-        for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) for (int m = b * 16; m < std::min(M, b * 16 + 16); m++) pack(z + (size_t) m * QD, QD, m, wide);
+-        P.barrier();
++        for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) wide_block(z, QD, b);
++        P.barrier(); f.make(L.out);
+         for (int s = 64 * t / T; s < 64 * (t + 1) / T; s++) {
+-            #define F(b) two_strips_cols<b>(t, L.out.data, L.out.block, L.out.lut, L.out.base, QD / G, 2 * s, wide, M, sum)
++            #define F(b) two_strips_cols<b>(t, L.out.data, L.out.block, L.out, f, QD / G, 2 * s, wide, blocks, sum)
+             BY_BITS(L.out.bits, F)
+             #undef F
+-            for (int m = 0; m < M; m++) { float * o = x + (size_t) m * D + s * 32; _mm512_storeu_ps(o, _mm512_add_ps(_mm512_loadu_ps(o), _mm512_loadu_ps(sum + m * 32))); _mm512_storeu_ps(o + 16, _mm512_add_ps(_mm512_loadu_ps(o + 16), _mm512_loadu_ps(sum + m * 32 + 16))); }
++            by_words(sum, M, [&](int m, int k, __m512i v) { float * o = x + (size_t) m * D + s * 32 + k; _mm512_store_ps(o, _mm512_add_ps(_mm512_load_ps(o), _mm512_castsi512_ps(v))); });
+         }
+         P.barrier();
+     }
+@@ -105,29 +135,30 @@
+         for (int m = m0; m < m1; m++) for (int h = 0; h < HEADS; h++) { float * o = z + (size_t) m * QD + h * HD; memcpy(o, P[m - m0]->out[h], HD * 4); Engine::finish(o, 1 / P[m - m0]->sum[h], qg + (size_t) m * 2 * QD + h * 2 * HD + HD); }
+     }
+     static constexpr float FINE = 1 << 19;   // results are added up as whole numbers, so the order in which threads finish experts changes nothing
+-    // One expert (or the shared or dense layer) from hidden slice s0 to s1 for n tokens: out rows += result
++    // One expert (or the shared or dense layer) from hidden slice s0 to s1 for n tokens (tiles at `in`): out rows += result
+     AMXB void expert(int t, const Mlp & E, int s0, int s1, const char * in, int n, const float * w, const int * rows, int32_t * out) {
+-        const int units = (s1 - s0) * G; float * h = hid[t], * sum = sums[t]; char * ho = (char *) hid16[t];
+-        for (int s = s0; s < s1; s++) { const uint8_t * p = E.slices + E.slice * s; alignas(64) static thread_local float gate[MOST * 32];
+-            #define F(b) two_strips<b>(t, p, E.gate_up.block, E.gate_up.lut, E.gate_up.base, D, in, n, gate)
++        const int bl = (n + 15) / 16; float * sum = sums[t]; char * ho = hid[t]; ta[t]->make(E.gate_up); tb[t]->make(E.down); alignas(64) static thread_local float gate[MOST * 64], how[MOST + 16]; for (int m = 0; m < bl * 16; m++) how[m] = w && m < n ? w[m] : 1;
++        for (int s = s0; s < s1; s++) { const uint8_t * p = E.slices + E.slice * s;
++            #define F(b) two_strips<b>(t, p, E.gate_up.block, E.gate_up, *ta[t], D, in, bl, gate)
+             BY_BITS(E.gate_up.bits, F)
+             #undef F
+-            #define F(b) two_strips<b>(t, p + 2 * E.gate_up.block, E.gate_up.block, E.gate_up.lut, E.gate_up.base, D, in, n, sum)
++            #define F(b) two_strips<b>(t, p + 2 * E.gate_up.block, E.gate_up.block, E.gate_up, *ta[t], D, in, bl, sum)
+             BY_BITS(E.gate_up.bits, F)
+             #undef F
+-            for (int m = 0; m < n; m++) for (int k = 0; k < 32; k += 16) { const __m512 g = _mm512_load_ps(gate + m * 32 + k); _mm512_store_ps(h + (size_t) m * units + (s - s0) * 32 + k, _mm512_mul_ps(_mm512_mul_ps(_mm512_mul_ps(g, sigmoid_ps(g)), _mm512_load_ps(sum + m * 32 + k)), _mm512_set1_ps(w ? w[m] : 1))); }
++            for (int b = 0; b < bl; b++) { char * o = ho + ((size_t) b * (s1 - s0) + (s - s0)) * TB; const float * ga = gate + (size_t) b * 512, * up = sum + (size_t) b * 512; const __m512 f = _mm512_load_ps(how + b * 16);   // two hidden units next to each other, 16 words
++                const auto unit = [&](int u) { const __m512 g = _mm512_load_ps(ga + u * 16); return to_bf16(_mm512_mul_ps(_mm512_mul_ps(_mm512_mul_ps(g, sigmoid_ps(g)), _mm512_load_ps(up + u * 16)), f)); };
++                for (int u = 0; u < 32; u += 2) _mm512_store_si512(o + u * 32, _mm512_mask_blend_epi16(0xaaaaaaaa, _mm512_srli_epi32(unit(u), 16), unit(u + 1))); }
+         }
+-        for (int m = 0; m < n; m++) pack(h + (size_t) m * units, units, m, ho);
+         for (int s = 0; s < 64; s++) {
+-            #define F(b) two_strips_cols<b>(t, E.slices + E.slice * s0 + 4 * E.gate_up.block, E.slice, E.down.lut, E.down.base, s1 - s0, 2 * s, ho, n, sum)
++            #define F(b) two_strips_cols<b>(t, E.slices + E.slice * s0 + 4 * E.gate_up.block, E.slice, E.down, *tb[t], s1 - s0, 2 * s, ho, bl, sum)
+             BY_BITS(E.down.bits, F)
+             #undef F
+-            for (int m = 0; m < n; m++) { int32_t * o = out + (size_t) (rows ? rows[m] : m) * D + s * 32; for (int k = 0; k < 32; k += 16) _mm512_store_si512(o + k, _mm512_add_epi32(_mm512_load_si512(o + k), _mm512_cvtps_epi32(_mm512_mul_ps(_mm512_load_ps(sum + m * 32 + k), _mm512_set1_ps(FINE))))); }
++            by_words(sum, n, [&](int m, int k, __m512i v) { int32_t * o = out + (size_t) (rows ? rows[m] : m) * D + s * 32 + k; _mm512_store_si512(o, _mm512_add_epi32(_mm512_load_si512(o), _mm512_cvtps_epi32(_mm512_mul_ps(_mm512_castsi512_ps(v), _mm512_set1_ps(FINE))))); });
+         }
+     }
+     void ffn(int t, int l) {
+         const Layer & L = e.layers[l]; const int T = e.T; Pool & P = e.pool; int32_t * a = (int32_t *) acc[t]; memset(a, 0, (size_t) M * D * 4);
+-        for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) for (int m = b * 16; m < std::min(M, b * 16 + 16); m++) { Engine::norm(x + (size_t) m * D, L.norm2, xn + (size_t) m * D); pack(xn + (size_t) m * D, D, m, wide); }
++        for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) for (int m = b * 16; m < std::min(M, b * 16 + 16); m++) { Engine::norm(x + (size_t) m * D, L.norm2, xn + (size_t) m * D); if (m % 16 == 15 || m == M - 1) wide_block(xn, D, b); }
+         P.barrier();
+         if (l) {
+             static float * route = (float *) big_alloc((size_t) MOST * EXPERTS * 4);
+@@ -142,13 +173,11 @@
+         } else if (t == 0) { jobs.clear(); next = 0; }
+         P.barrier();
+         expert(t, L.shared, L.shared.n * t / T, L.shared.n * (t + 1) / T, wide, M, nullptr, nullptr, a);
+-        for (int i; (i = next.fetch_add(1)) < (int) jobs.size();) { const Job & j = jobs[i]; for (int m = 0; m < j.n; m++) copy_row(who[j.from + m], m, own[t]); expert(t, L.experts[j.e], 0, L.experts[j.e].n, own[t], j.n, &how[j.from], &who[j.from], a); }
++        for (int i; (i = next.fetch_add(1)) < (int) jobs.size();) { const Job & j = jobs[i]; for (int m = 0; m < j.n; m += 16) { const uint16_t * row[16]; const int k = std::min(16, j.n - m); for (int q = 0; q < k; q++) row[q] = flat + (size_t) who[j.from + m + q] * D; pack(row, k, D, own[t] + (size_t) m / 16 * (D / G) * TB); } expert(t, L.experts[j.e], 0, L.experts[j.e].n, own[t], j.n, &how[j.from], &who[j.from], a); }
+         P.barrier();
+         for (int m = M * t / T; m < M * (t + 1) / T; m++) for (int i = 0; i < D; i += 16) { const size_t o = (size_t) m * D + i; __m512i s = _mm512_setzero_si512(); for (int k = 0; k < T; k++) s = _mm512_add_epi32(s, _mm512_load_si512(acc[k] + o)); const __m512 y = _mm512_mul_ps(_mm512_cvtepi32_ps(s), _mm512_set1_ps(1 / FINE)); _mm512_store_ps(x + o, _mm512_add_ps(_mm512_load_ps(x + o), y)); }
+         P.barrier();
+     }
+-    void copy_row(int from, int to, char * out) const { const char * a = wide + (size_t) (from / 16) * (D / G) * TB + (from % 16) * 64; char * b = out + (size_t) (to / 16) * (D / G) * TB + (to % 16) * 64; for (int g = 0; g < D / G; g++) _mm512_store_si512(b + (size_t) g * TB, _mm512_load_si512(a + (size_t) g * TB)); }
+-
+     // Runs n tokens (at most MOST) at positions p.. and leaves the normalized final states in xn, and the drafter's states in `tapped` (rows of TAPS x D) if given.
+     // last_only: xn gets only the last token's state, as its first row. Nobody reads the last layer's results of the other tokens, so it only stores their keys and values.
+     void forward(const int32_t * tok, int n, int p, float * tapped = nullptr, bool last_only = false) {
