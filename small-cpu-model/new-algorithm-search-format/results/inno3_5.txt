@@ -1,0 +1,31 @@
+triangles 2 s
+expert 22, 1940 words of statistics, 400 test words, 9 s
+expert 13, 3735 words of statistics, 400 test words, 16 s
+layer 5, first matrix: output error in dB, conversation not in the statistics
+                                                    2      3 4 bits   2.5 chosen     3 chosen
+  plain rounding in layers                       -9.5  -15.6  -21.9        -15.4        -19.4
+  cancelling at 4 bits, upper bits first         -9.6  -15.8  -22.3
+  made for this depth, all directions           -10.8  -16.5  -22.3
+  made for this depth, 16 directions            -10.9  -16.7  -22.6
+  made for this depth, 64 directions            -11.1  -16.7  -22.6
+  made for this depth, 128 directions           -11.1  -16.8  -22.6
+  made for this depth, 256 directions           -11.0  -16.7  -22.5
+  new, all directions                            -9.8  -16.0  -22.2        -15.7        -19.7
+  new, 16 directions                            -10.1  -16.3  -22.5        -16.0        -20.0
+  new, 64 directions                            -10.2  -16.3  -22.5        -16.1        -20.1
+  new, 128 directions                           -10.2  -16.4  -22.6        -16.1        -20.1
+  new, 256 directions                           -10.1  -16.3  -22.4        -16.0        -20.0
+layer 5, last matrix: output error in dB, conversation not in the statistics
+                                                    2      3 4 bits   2.5 chosen     3 chosen
+  plain rounding in layers                       -9.0  -15.1  -21.3        -20.0        -23.7
+  cancelling at 4 bits, upper bits first         -8.9  -14.6  -19.7
+  made for this depth, all directions            -8.4  -13.8  -19.7
+  made for this depth, 4 directions              -9.6  -15.2  -21.2
+  made for this depth, 8 directions              -9.6  -15.2  -21.2
+  made for this depth, 16 directions             -9.6  -15.2  -21.1
+  made for this depth, 32 directions             -9.5  -15.0  -21.0
+  new, all directions                            -7.3  -13.2  -19.4        -15.6        -19.4
+  new, 4 directions                              -8.9  -15.0  -21.1        -19.5        -23.2
+  new, 8 directions                              -8.9  -14.9  -21.1        -19.3        -22.9
+  new, 16 directions                             -8.8  -14.8  -21.0        -19.0        -22.7
+  new, 32 directions                             -8.7  -14.7  -20.9        -18.5        -22.2
