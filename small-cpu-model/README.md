@@ -56,6 +56,8 @@ MiniCPM5 was chosen on 2026-12-23 for further work, and CPU experiments moved fr
   the newest 6,144 words only makes agent conversations about 6 to 16 % faster.
 - `new-algorithm-search-weights/`: search for an unpublished algorithm around the weights the custom engine reads. None found in seven ideas,
   but exact changes that make short tool results read about a third faster
+- `new-algorithm-search-ssd/`: search for an unpublished algorithm on the way from the SSD to memory. None found in nine ideas, but after a container wakes,
+  writing the model file again makes reading it about 4 times faster
 - `streaming-from-ram/`: can weights reach the CPU faster by order, placement or parallel reads? Hardly, each core gets about 15 GB/s in any order.
 - `streaming-from-ssd/`: how fast the model gets from the SSD into memory. Loading takes 3 instead of 16 seconds with a file in the memory layout and parallel
   direct reads, and what it would cost to keep only half of the experts in memory
