@@ -1,0 +1,10 @@
+expert weights: error of 4 bits -20.4 dB, of 6 bits -33.0 dB; 349 s
+e            KL 0.0000 +- 0.0000, same first word 100.0 %, loss on the real word 1.7603 (4032 places)
+4            KL 0.0378 +- 0.0012, same first word 91.7 %, loss on the real word 1.7832 (4032 places)
+6            KL 0.0060 +- 0.0002, same first word 96.3 %, loss on the real word 1.7625 (4032 places)
+4<e:16:8     KL 0.0286 +- 0.0010, same first word 93.0 %, loss on the real word 1.7819 (4032 places)
+4<6:16:0     KL 0.0276 +- 0.0010, same first word 93.1 %, loss on the real word 1.7816 (4032 places)
+4<6:16:8     KL 0.0306 +- 0.0010, same first word 92.4 %, loss on the real word 1.7844 (4032 places)
+4<6:64:64    KL 0.0359 +- 0.0012, same first word 92.0 %, loss on the real word 1.7814 (4032 places)
+3            KL 0.0974 +- 0.0035, same first word 87.5 %, loss on the real word 1.8219 (4032 places)
+3<6:16:8     KL 0.0802 +- 0.0028, same first word 88.7 %, loss on the real word 1.8163 (4032 places)
