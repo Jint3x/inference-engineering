@@ -1,0 +1,28 @@
+c3, 14449 words, 859 places
+  newest 1073741824 words: first right 0.7055, in a row 2.156, 7.05 ms
+  newest      12288 words: first right 0.7055, in a row 2.213, 6.92 ms
+  newest       8192 words: first right 0.7090, in a row 2.437, 6.17 ms
+  newest       6144 words: first right 0.7125, in a row 2.451, 5.66 ms
+  newest       4096 words: first right 0.6973, in a row 2.353, 5.07 ms
+  newest       3072 words: first right 0.6857, in a row 2.288, 4.76 ms
+c4, 14313 words, 870 places
+  newest 1073741824 words: first right 0.6977, in a row 2.021, 7.91 ms
+  newest      12288 words: first right 0.7034, in a row 2.090, 7.66 ms
+  newest       8192 words: first right 0.6954, in a row 2.194, 6.70 ms
+  newest       6144 words: first right 0.6920, in a row 2.176, 6.16 ms
+  newest       4096 words: first right 0.6851, in a row 2.110, 5.54 ms
+  newest       3072 words: first right 0.6839, in a row 2.076, 5.23 ms
+c5, 14583 words, 953 places
+  newest 1073741824 words: first right 0.7985, in a row 3.399, 9.13 ms
+  newest      12288 words: first right 0.7985, in a row 3.487, 9.17 ms
+  newest       8192 words: first right 0.8111, in a row 3.726, 8.15 ms
+  newest       6144 words: first right 0.8027, in a row 3.680, 7.61 ms
+  newest       4096 words: first right 0.8006, in a row 3.632, 6.70 ms
+  newest       3072 words: first right 0.7964, in a row 3.579, 6.48 ms
+c6, 16000 words, 801 places
+  newest 1073741824 words: first right 0.6142, in a row 1.574, 12.73 ms
+  newest      12288 words: first right 0.6117, in a row 1.638, 12.72 ms
+  newest       8192 words: first right 0.6592, in a row 1.869, 11.56 ms
+  newest       6144 words: first right 0.6404, in a row 1.765, 10.72 ms
+  newest       4096 words: first right 0.6380, in a row 1.729, 9.91 ms
+  newest       3072 words: first right 0.6305, in a row 1.700, 9.41 ms
