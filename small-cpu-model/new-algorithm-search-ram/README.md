@@ -42,8 +42,8 @@ because busy threads give the host no reason to move them. Such phases explain a
 
 ## Where the ideas could work better
 Not tested. The full list is at the end of [LOG.md](LOG.md).
-- **Idea 8 on GPUs** is the best candidate: when experts don't fit into the GPU, the gate part stays there, and the other two parts come over PCIe only as deep as the gate says. About 33 to 39 % fewer bytes for those two parts, if a new
-  quantizer reaches the numbers of the simulation.
+- **Idea 8 on GPUs** is probably the most useful one: when experts don't fit into the GPU, the gate part stays there, and the other two parts come over PCIe only as deep as the gate says. About 33 to 39 % fewer bytes for those two parts, if a new
+  quantizer reaches the numbers of the simulation. The core of this is published for other models, only the form for experts was not found. A test has to beat the published form.
 - **Idea 7** fits the same case, where nearly all the time goes into loading experts: 5 to 16 %.
 - **Idea 1** fits any program limited by memory on rented machines without fixed cores.
 
