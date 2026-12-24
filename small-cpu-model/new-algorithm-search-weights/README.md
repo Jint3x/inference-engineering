@@ -4,7 +4,7 @@ Question: can we devise an algorithm that nobody has published and that makes th
 faster without losing quality? Two searches ran in the night of 2026-12-23. This one covers the weights: which of them a pass reads, how
 they are fetched and unpacked, and the arithmetic. The model stays the same 4-bit file.
 
-**Answer so far: no new algorithm.** Six ideas were tried. Two help, but their core turned out to be published. Four cost too much
+**Answer so far: no new algorithm.** Seven ideas were tried. Two help, but their core turned out to be published. Five cost too much
 quality or guess too badly. Along the way the engine got faster with the same results to the bit.
 
 **Machine.** Cloud container, 4 cores of a Xeon with AVX-512, VNNI and AMX, memory between 40 and 60 GB/s depending on the hour.
@@ -44,6 +44,7 @@ gave about 6 % where a pass has 3 words, and nothing beyond the noise where it h
 | 4. Shadow words: more guesses in the same pass that use only the experts loaded anyway | their best word is right in 44 to 61 % of the places, worse than the drafter |
 | 5. Finished-weight tables (above) | works, but the core was published for GPUs in October 2026 |
 | 6. Late delivery: idea 2 in the last layers only, repaired later in what words read back | KL 0.0276 to 0.0434 for 11 % fewer expert reads, before any repair. In the last layers the harm is in the word itself |
+| 7. Settled words: in the last layers, leave out experts for words whose outcome is already sure | even with the certainty known beforehand, KL 0.0206 to 0.0237 for 0.8 % fewer experts, 0.0519 for 9 % |
 
 Also ruled out: skipping hidden units (at most 7 % fewer bytes), stand-ins for experts (a linear map explains 6 % of an expert), more memory
 requests per core (58 to 61 GB/s is the limit in 12 variants), the matrix unit for 3 to 6 words.
@@ -52,6 +53,9 @@ requests per core (58 to 61 GB/s is the limit in 12 variants), the matrix unit f
 
 - About 90 % of the harm of a left-out expert comes from later words that read back the damaged keys and values.
 - Passes are bound by the bytes they read. Only fewer bytes, or more accepted guesses per pass, can still help much.
+- Leaving out 5 % of the experts' energy adds about 0.08 to KL. At that rate the usual error of 4-bit rounding, about 1 %, gives roughly the 0.02 the
+  model has (an estimate, not measured). So the weights seem to have no slack for approximations.
+- The 4-bit codes hold about 3.9 bits of information and the 8-bit scales about 5.4. Packing the same weights without loss saves 4.5 % at most.
 - Two starts of the same program differ by up to 25 %. Compare variants inside one running program.
 - Running a pass with all weights replaced by one block that stays in the cache shows wasted arithmetic that the wait for memory hides.
 
@@ -66,3 +70,4 @@ The programs in `tools/` need the engine's headers: `g++ -O3 -march=icelake-serv
 - `reader_speed.cpp`: reading speed for pieces of 20 to 1,024 words.
 - `kernels.cpp`: the four ways to order the multiplication. Needs the engine version of 23:06 UTC or later.
 - `memory_read.cpp`: how fast 4 cores can read. Needs nothing.
+- `entropy.py`: information content of the codes and scales of a model file.
