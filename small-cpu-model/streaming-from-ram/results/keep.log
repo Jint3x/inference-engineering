@@ -1,0 +1,28 @@
+hot  64 MB, cold  300 MB, cold read normally                                   hot  52.3 GB/s, cold  44.0 GB/s, pass  8.44 ms
+hot  64 MB, cold  300 MB, cold read without entering the shared cache (NTA)    hot  58.2 GB/s, cold  27.0 GB/s, pass 12.82 ms
+hot  64 MB, cold  300 MB, cold lines thrown out after use (clflushopt)         hot  57.7 GB/s, cold  28.9 GB/s, pass 12.04 ms
+hot  64 MB, cold  300 MB, every second line thrown out                         hot  53.9 GB/s, cold  29.7 GB/s, pass 11.85 ms
+hot  64 MB, cold 1000 MB, cold read normally                                   hot  60.9 GB/s, cold  54.2 GB/s, pass 20.47 ms
+hot  64 MB, cold 1000 MB, cold read without entering the shared cache (NTA)    hot  56.1 GB/s, cold  32.0 GB/s, pass 33.99 ms
+hot  64 MB, cold 1000 MB, cold lines thrown out after use (clflushopt)         hot  55.7 GB/s, cold  30.9 GB/s, pass 35.15 ms
+hot  64 MB, cold 1000 MB, every second line thrown out                         hot  58.2 GB/s, cold  35.2 GB/s, pass 30.94 ms
+hot 128 MB, cold  300 MB, cold read normally                                   hot  57.0 GB/s, cold  52.3 GB/s, pass  8.37 ms
+hot 128 MB, cold  300 MB, cold read without entering the shared cache (NTA)    hot  60.7 GB/s, cold  31.8 GB/s, pass 12.12 ms
+hot 128 MB, cold  300 MB, cold lines thrown out after use (clflushopt)         hot  55.0 GB/s, cold  30.6 GB/s, pass 12.72 ms
+hot 128 MB, cold  300 MB, every second line thrown out                         hot  57.4 GB/s, cold  32.7 GB/s, pass 11.95 ms
+hot 128 MB, cold 1000 MB, cold read normally                                   hot  54.4 GB/s, cold  51.4 GB/s, pass 22.88 ms
+hot 128 MB, cold 1000 MB, cold read without entering the shared cache (NTA)    hot  55.8 GB/s, cold  31.0 GB/s, pass 36.22 ms
+hot 128 MB, cold 1000 MB, cold lines thrown out after use (clflushopt)         hot  54.9 GB/s, cold  31.9 GB/s, pass 35.28 ms
+hot 128 MB, cold 1000 MB, every second line thrown out                         hot  58.1 GB/s, cold  33.0 GB/s, pass 34.07 ms
+hot 192 MB, cold  300 MB, cold read normally                                   hot  48.6 GB/s, cold  48.6 GB/s, pass 10.62 ms
+hot 192 MB, cold  300 MB, cold read without entering the shared cache (NTA)    hot  52.3 GB/s, cold  27.9 GB/s, pass 15.14 ms
+hot 192 MB, cold  300 MB, cold lines thrown out after use (clflushopt)         hot  52.3 GB/s, cold  30.1 GB/s, pass 14.29 ms
+hot 192 MB, cold  300 MB, every second line thrown out                         hot  52.0 GB/s, cold  33.3 GB/s, pass 13.33 ms
+hot 192 MB, cold 1000 MB, cold read normally                                   hot  54.7 GB/s, cold  52.3 GB/s, pass 23.74 ms
+hot 192 MB, cold 1000 MB, cold read without entering the shared cache (NTA)    hot  53.1 GB/s, cold  27.6 GB/s, pass 41.73 ms
+hot 192 MB, cold 1000 MB, cold lines thrown out after use (clflushopt)         hot  52.3 GB/s, cold  31.2 GB/s, pass 37.51 ms
+hot 192 MB, cold 1000 MB, every second line thrown out                         hot  56.9 GB/s, cold  34.2 GB/s, pass 34.20 ms
+
+real	0m10.314s
+user	0m34.455s
+sys	0m5.923s

@@ -1,0 +1,71 @@
+Thu Dec 24 04:33:54 UTC 2026
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) Processor @ 2.10GHz
+Model:                                   207
+Stepping:                                2
+L2 cache:                                8 MiB (4 instances)
+L3 cache:                                260 MiB (1 instance)
+NUMA node(s):                            1
+1 thread, plain                    12.8 GB/s ( 12.1 to  13.7)   0.24 of far+near
+1 thread, far + near fetch         13.7 GB/s ( 11.1 to  15.3)   0.24 of far+near
+1 thread, 4 streams + fetch        14.4 GB/s ( 13.3 to  15.2)   0.26 of far+near
+2 threads, far + near              28.4 GB/s ( 26.2 to  29.7)   0.52 of far+near
+3 threads, far + near              39.7 GB/s ( 33.3 to  46.3)   0.76 of far+near
+plain                              50.9 GB/s ( 48.3 to  51.8)   0.94 of far+near
+near 2K                            57.5 GB/s ( 56.2 to  59.9)   1.05 of far+near
+far 12K + near 1K                  54.1 GB/s ( 51.9 to  56.4)   1.00 of far+near
+far 32K + near 1K                  54.4 GB/s ( 44.0 to  57.2)   1.00 of far+near
+far 64K + near 2K                  52.7 GB/s ( 47.1 to  56.3)   0.98 of far+near
+2 streams plain                    52.4 GB/s ( 44.1 to  53.8)   0.95 of far+near
+4 streams plain                    49.5 GB/s ( 43.7 to  52.3)   0.90 of far+near
+8 streams plain                    49.4 GB/s ( 48.1 to  53.8)   0.93 of far+near
+16 streams plain                   50.0 GB/s ( 43.3 to  51.4)   0.91 of far+near
+2 streams far 8K + 1K              51.2 GB/s ( 47.3 to  52.8)   0.95 of far+near
+4 streams far 4K + 1K              54.4 GB/s ( 52.0 to  55.0)   0.99 of far+near
+8 streams far 2K + 512             49.7 GB/s ( 48.0 to  52.1)   0.92 of far+near
+backwards far + near               55.2 GB/s ( 49.4 to  58.3)   1.01 of far+near
+mixed lines in a page + far        42.4 GB/s ( 40.7 to  44.1)   0.77 of far+near
+tiles plain                        46.1 GB/s ( 41.8 to  48.9)   0.86 of far+near
+tiles far + near                   44.8 GB/s ( 43.4 to  47.1)   0.83 of far+near
+non-temporal 2K                    21.9 GB/s ( 21.0 to  23.4)   0.41 of far+near
+4 KB pages, far + near             50.5 GB/s ( 46.7 to  55.8)   0.94 of far+near
+blocks of 64 KB, far + near        34.5 GB/s ( 30.3 to  36.4)   0.63 of far+near
+blocks of 16 MB, far + near        56.5 GB/s ( 49.6 to  61.6)   1.05 of far+near
+one block shared by 4              49.6 GB/s ( 47.2 to  52.8)   0.92 of far+near
+one 64 KB block shared by 4        33.3 GB/s ( 30.8 to  35.3)   0.61 of far+near
+latency with 0 other cores reading: 179 ns (they read 0.0 GB/s)
+latency with 1 other cores reading: 186 ns (they read 12.9 GB/s)
+latency with 3 other cores reading: 194 ns (they read 38.5 GB/s)
+
+Thu Dec 24 04:34:13 UTC 2026
+second run
+1 thread, plain                    12.8 GB/s (  1.7 to  14.3)   0.24 of far+near
+1 thread, far + near fetch         13.6 GB/s ( 13.3 to  15.2)   0.26 of far+near
+1 thread, 4 streams + fetch        13.6 GB/s ( 12.4 to  14.7)   0.25 of far+near
+2 threads, far + near              27.3 GB/s ( 12.4 to  30.7)   0.52 of far+near
+3 threads, far + near              42.2 GB/s ( 40.0 to  44.8)   0.81 of far+near
+plain                              50.0 GB/s ( 46.6 to  53.1)   0.94 of far+near
+near 2K                            55.5 GB/s ( 46.6 to  58.3)   1.04 of far+near
+far 12K + near 1K                  51.5 GB/s ( 39.2 to  59.4)   1.00 of far+near
+far 32K + near 1K                  52.6 GB/s ( 48.6 to  59.2)   0.97 of far+near
+far 64K + near 2K                  52.0 GB/s ( 45.4 to  55.2)   0.97 of far+near
+2 streams plain                    52.2 GB/s ( 48.7 to  54.2)   0.98 of far+near
+4 streams plain                    49.7 GB/s ( 44.4 to  51.5)   0.91 of far+near
+8 streams plain                    50.7 GB/s ( 47.2 to  53.0)   0.92 of far+near
+16 streams plain                   49.2 GB/s ( 47.6 to  52.1)   0.94 of far+near
+2 streams far 8K + 1K              50.3 GB/s ( 44.9 to  54.0)   0.96 of far+near
+4 streams far 4K + 1K              54.1 GB/s ( 50.4 to  57.3)   1.05 of far+near
+8 streams far 2K + 512             48.1 GB/s ( 46.1 to  53.7)   0.93 of far+near
+backwards far + near               54.9 GB/s ( 52.3 to  58.6)   1.04 of far+near
+mixed lines in a page + far        42.5 GB/s ( 32.8 to  45.1)   0.79 of far+near
+tiles plain                        46.0 GB/s ( 39.7 to  49.5)   0.88 of far+near
+tiles far + near                   44.4 GB/s ( 33.7 to  45.5)   0.81 of far+near
+non-temporal 2K                    22.5 GB/s ( 20.4 to  23.4)   0.41 of far+near
+4 KB pages, far + near             50.6 GB/s ( 38.6 to  53.7)   0.91 of far+near
+blocks of 64 KB, far + near        34.6 GB/s ( 27.5 to  37.4)   0.66 of far+near
+blocks of 16 MB, far + near        57.4 GB/s ( 54.7 to  58.9)   1.11 of far+near
+one block shared by 4              50.2 GB/s ( 46.2 to  53.9)   0.96 of far+near
+one 64 KB block shared by 4        33.8 GB/s ( 30.3 to  36.4)   0.63 of far+near
+latency with 0 other cores reading: 189 ns (they read 0.0 GB/s)
+latency with 1 other cores reading: 187 ns (they read 12.5 GB/s)
+latency with 3 other cores reading: 189 ns (they read 36.6 GB/s)

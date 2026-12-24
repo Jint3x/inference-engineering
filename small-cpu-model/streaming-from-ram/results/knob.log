@@ -1,0 +1,8 @@
+most   256 near 2048 idle  2048:  1 words  30.57 ms (1.000)  2 words  41.91 ms (1.000)  4 words  58.01 ms (1.000)  8 words  96.29 ms (1.000)  32 rounds
+most   128 near 2048 idle  2048:  1 words  30.49 ms (1.026)  2 words  43.12 ms (1.020)  4 words  67.37 ms (1.064)  8 words  96.23 ms (1.030)  32 rounds
+most   512 near 2048 idle  2048:  1 words  30.30 ms (1.006)  2 words  40.96 ms (1.019)  4 words  60.96 ms (1.005)  8 words  94.19 ms (0.987)  32 rounds
+most  1024 near 2048 idle  2048:  1 words  30.44 ms (1.007)  2 words  41.11 ms (0.992)  4 words  62.82 ms (1.039)  8 words  99.62 ms (1.028)  32 rounds
+most  4096 near 2048 idle  4096:  1 words  30.45 ms (1.018)  2 words  41.84 ms (1.019)  4 words  59.29 ms (1.017)  8 words  95.10 ms (1.010)  32 rounds
+most 12288 near 2048 idle 12288:  1 words  37.82 ms (1.187)  2 words  46.52 ms (1.168)  4 words  68.13 ms (1.140)  8 words 106.68 ms (1.096)  32 rounds
+most  1024 near 1024 idle  8192:  1 words  31.87 ms (1.025)  2 words  41.18 ms (1.025)  4 words  59.25 ms (1.011)  8 words  91.73 ms (1.016)  32 rounds
+most   256 near 2048 idle  8192:  1 words  30.42 ms (1.003)  2 words  41.24 ms (1.007)  4 words  58.41 ms (1.002)  8 words  91.54 ms (1.004)  32 rounds

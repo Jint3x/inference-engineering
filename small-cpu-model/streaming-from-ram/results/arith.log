@@ -1,0 +1,4 @@
+real weights            1 words  23.49 ms ( 432 experts)  2 words  31.79 ms (   0 experts)  4 words  44.27 ms (   0 experts)  8 words  68.41 ms (   0 experts)  75 rounds
+dense parts in cache    1 words  21.20 ms ( 432 experts)  2 words  26.99 ms (   0 experts)  4 words  35.90 ms (   0 experts)  8 words  53.94 ms (   0 experts)  75 rounds
+experts in cache        1 words  17.75 ms ( 432 experts)  2 words  25.05 ms (   0 experts)  4 words  37.00 ms (   0 experts)  8 words  58.55 ms (   0 experts)  75 rounds
+all in cache            1 words  15.04 ms ( 432 experts)  2 words  21.69 ms (   0 experts)  4 words  32.11 ms (   0 experts)  8 words  52.98 ms (   0 experts)  75 rounds

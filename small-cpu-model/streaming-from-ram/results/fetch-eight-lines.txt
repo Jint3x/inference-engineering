@@ -1,0 +1,19 @@
+Patch 9 (asking memory for 8 lines at once), 2026-12-24 04:40 to 04:50 UTC. NOT TAKEN IN: slower on this machine.
+Xeon 2.10 GHz, model 207 stepping 2, 4 cores, plain read 52 to 54 GB/s. Whole passes at 1,000 words of context, variants in turns in one program (tools/eight.cpp with tools/eight-tape.patch on top of the patch).
+Results are the same to the bit (exact.cpp).
+
+60 rounds, time against line by line:
+words   patch   line by line again
+1       1.112   0.992
+2       1.113   1.001
+3       1.102   0.993
+5       1.098   1.002
+8       1.072   1.000
+
+50 rounds, with two repairs:
+words   patch   second burst until 240 lines ahead   one extra line per burst   line by line again
+1       1.103   1.086                                1.076                      0.989
+3       1.096   1.103                                1.071                      0.995
+8       1.058   1.054                                1.052                      1.001
+
+The author measured 1.002 to 0.975 on their own machine. So check a fetch change on both kinds of machine.

@@ -1,0 +1,38 @@
+1 threads,     1 MB again and again:   73.2 GB/s
+1 threads,     4 MB again and again:   27.3 GB/s
+1 threads,     8 MB again and again:   28.5 GB/s
+1 threads,    16 MB again and again:   28.0 GB/s
+1 threads,    32 MB again and again:   28.1 GB/s
+1 threads,    64 MB again and again:   27.6 GB/s
+1 threads,    96 MB again and again:   27.4 GB/s
+1 threads,   128 MB again and again:   23.3 GB/s
+1 threads,   192 MB again and again:   18.5 GB/s
+1 threads,   256 MB again and again:   16.6 GB/s
+1 threads,   384 MB again and again:   16.1 GB/s
+1 threads,   768 MB again and again:   16.5 GB/s
+1 threads,  2048 MB again and again:   16.2 GB/s
+4 threads,     1 MB again and again:  271.4 GB/s
+4 threads,     4 MB again and again:  293.7 GB/s
+4 threads,     8 MB again and again:  253.0 GB/s
+4 threads,    16 MB again and again:  108.9 GB/s
+4 threads,    32 MB again and again:  108.3 GB/s
+4 threads,    64 MB again and again:  109.9 GB/s
+4 threads,    96 MB again and again:  106.3 GB/s
+4 threads,   128 MB again and again:  105.4 GB/s
+4 threads,   192 MB again and again:   95.5 GB/s
+4 threads,   256 MB again and again:   78.8 GB/s
+4 threads,   384 MB again and again:   65.8 GB/s
+4 threads,   768 MB again and again:   62.3 GB/s
+4 threads,  2048 MB again and again:   62.4 GB/s
+one core, cold, loads only                                            15.5 GB/s (best 16.2)
+one core, cold, T1 6 KB                                               16.0 GB/s (best 16.9)
+one core, cold, T1 12 KB                                              16.1 GB/s (best 16.9)
+one core, cold, T1 24 KB                                              15.8 GB/s (best 16.5)
+one core, cold, T2 12 KB                                              16.1 GB/s (best 16.6)
+one core, cold, write hint 12 KB                                      12.7 GB/s (best 13.1)
+one core, cold, T1 12 KB in bursts of 16                              16.2 GB/s (best 16.6)
+one core, cold, T1 12 KB in bursts of 48                              15.5 GB/s (best 15.9)
+one core, cold, T1, four places in 4 pages at once                    15.6 GB/s (best 16.0)
+one core, cold, T1 random order over 16 KB (no hardware fetching)     15.0 GB/s (best 15.5)
+one core, cold, T0 only, 3 KB                                         16.5 GB/s (best 17.0)
+one core, cold, T1 12 KB, one load per line pair skipped (fetch only)  18.1 GB/s (best 18.7)

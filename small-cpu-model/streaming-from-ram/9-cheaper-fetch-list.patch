@@ -1,0 +1,37 @@
+--- a/tape.h	2026-12-24 04:33:37.942054208 +0000
++++ b/tape.h	2026-12-24 04:33:37.988425307 +0000
+@@ -16,6 +16,14 @@
+     inline __attribute__((always_inline)) void go(int n) {
+         while (n > 0) { if (p >= e) { if (head == tail) return; const Run & r = run[head++ % ROOM]; p = r.a; e = r.b; continue; } _mm_prefetch(p, _MM_HINT_T1); p += 64; issued++; n--; }
+     }
++    // Eight lines at once while a run lasts. Asking line by line took about as long as the arithmetic on them
++    inline __attribute__((always_inline)) void eight() {
++        if (__builtin_expect(p + 512 > e, 0)) { go(8); return; }
++        #pragma GCC unroll 8
++        for (int i = 0; i < 8; i++) _mm_prefetch(p + 64 * i, _MM_HINT_T1);
++        p += 512; issued += 8;
++    }
++    inline __attribute__((always_inline)) void tick8() { if (off) return; used += 8; const int64_t lead = (int64_t) (issued - used); if (lead < TAPE_MOST) { eight(); if (lead < 128) eight(); } }
+     inline __attribute__((always_inline)) void tick(int lines) { if (off) return; used += lines; const int64_t lead = (int64_t) (issued - used); if (lead < TAPE_MOST) go(lead < 128 ? 2 * lines + 2 : lines + 1); }
+     inline void idle(int lines) { if (off) return; if ((int64_t) (issued - used) < TAPE_IDLE) go(lines); }
+ };
+--- a/kernels.h	2026-12-24 04:33:37.945163425 +0000
++++ b/kernels.h	2026-12-24 04:33:37.988573358 +0000
+@@ -155,7 +155,7 @@
+     __m512 a[M], b[M]; for (int m = 0; m < M; m++) a[m] = b[m] = _mm512_setzero_ps(); const size_t sb = (groups * 16 + 63) / 64 * 64; const uint8_t * p = blk + 2 * sb;
+     Tape & tp = tape; const int near = tp.off ? PF_ROWS : TAPE_NEAR; for (int i = tp.off ? near - (int) (2 * sb) : 0; i < near; i += 64) _mm_prefetch((const char *) p + i, _MM_HINT_T0); if (!tp.off) tp.tick(groups / 2);
+     for (int g = 0; g < groups; g++, p += 512) {
+-        fetch_ahead<DUO>(p, near); fetch_ahead<DUO>(p + 256, near); tp.tick(8); const int32_t * q[M]; int32_t off[M]; __m512 f[M];
++        fetch_ahead<DUO>(p, near); fetch_ahead<DUO>(p + 256, near); tp.tick8(); const int32_t * q[M]; int32_t off[M]; __m512 f[M];
+         #pragma GCC unroll 8
+         for (int m = 0; m < M; m++) { q[m] = (const int32_t *) x[m]->q + g * 8; off[m] = -x[m]->off[g]; f[m] = _mm512_set1_ps(x[m]->scale[g]); }
+         duo_mul<M>(p, lut, q, off, f, scale_values(_mm_load_si128((const __m128i *) (blk + 16 * g))), scale_values(_mm_load_si128((const __m128i *) (blk + sb + 16 * g))), a, b);
+@@ -210,7 +210,7 @@
+     if constexpr (B == PAIRS) {   // two strips at a time (their number is even)
+         const int32_t * q[M]; int32_t off[M]; __m512 fs[M]; for (int m = 0; m < M; m++) q[m] = in.q[m], off[m] = -x[m].off, fs[m] = _mm512_set1_ps(f[m]);
+         for (int s = 0; s < strips; s += 2, p += 512) {
+-            fetch_ahead<B>(p, near); fetch_ahead<B>(p + 256, near); if (first) tp.tick(8); __m512 a[M], b[M]; for (int m = 0; m < M; m++) a[m] = _mm512_load_ps(y[m] + 16 * s), b[m] = _mm512_load_ps(y[m] + 16 * s + 16);
++            fetch_ahead<B>(p, near); fetch_ahead<B>(p + 256, near); if (first) tp.tick8(); __m512 a[M], b[M]; for (int m = 0; m < M; m++) a[m] = _mm512_load_ps(y[m] + 16 * s), b[m] = _mm512_load_ps(y[m] + 16 * s + 16);
+             duo_mul<M>(p, lut, q, off, fs, scale_values(_mm_load_si128((const __m128i *) (sc + 16 * s))), scale_values(_mm_load_si128((const __m128i *) (sc + 16 * s + 16))), a, b); for (int m = 0; m < M; m++) { _mm512_store_ps(y[m] + 16 * s, a[m]); _mm512_store_ps(y[m] + 16 * s + 16, b[m]); }
+         }
+         return;

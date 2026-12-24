@@ -1,0 +1,4 @@
+cheap fetch list 0, chains 1:  1 words  23.24 ms (1.000)  2 words  31.40 ms (1.000)  4 words  45.65 ms (1.000)  8 words  71.71 ms (1.000)  78 rounds
+cheap fetch list 1, chains 1:  1 words  23.37 ms (1.002)  2 words  31.45 ms (0.998)  4 words  45.17 ms (0.990)  8 words  70.45 ms (0.975)  78 rounds
+cheap fetch list 0, chains 1:  1 words  23.06 ms (1.002)  2 words  31.55 ms (1.000)  4 words  45.82 ms (1.003)  8 words  71.47 ms (0.996)  78 rounds
+cheap fetch list 1, chains 2:  1 words  23.14 ms (1.003)  2 words  31.47 ms (1.001)  4 words  45.82 ms (1.014)  8 words  70.40 ms (0.983)  78 rounds
