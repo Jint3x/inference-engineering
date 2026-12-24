@@ -111,7 +111,7 @@ the speedups. Unmodified llama.cpp then scored the 8,999 tokens of one failed an
   faster would help. More: [streaming from memory][ram].
 - **Nothing useful stays in the shared cache.** It is about 200 MB and twice as fast, but one pass reads 1.25 to 3 GB and pushes
   everything out.
-- **Not explained yet:** hours in which a container reads only about 30 GB/s.
+- **Hours with only about 30 GB/s** probably come from two processors sharing one core, see [measuring](measuring.md#two-of-our-four-processors-can-share-one-core).
 - The rest is **confirmed**, measured in turns.
 
 ## Loading a model from disk
@@ -150,7 +150,8 @@ Tried on MiniCPM5 in our engine, with the KL to the original as the loss:
 ## Check early whether an idea already exists
 
 Two threads searched for a new algorithm for a night. Every idea that worked turned out to be published in its main parts, one of them
-in the same month. Carrying rounding errors through attention weights, for example, is known as systematic sampling.
+in the same month. Carrying rounding errors through attention weights, for example, is known as systematic sampling. All ideas
+and why they failed: [algorithm-ideas.md](algorithm-ideas.md).
 
 - **Do:** search for the principle and not for your own name of it. **Confirmed.** Notes: project storage,
   `small-cpu-model/novelty-checks/`.
