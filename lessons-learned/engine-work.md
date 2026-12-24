@@ -125,6 +125,7 @@ readers that fetch 4 MB pieces straight to their place. Most of the old time was
 - **Files from before the sleep stay slow.** After one full read they came at 0.67 GB/s, also the fourth time, and a fresh copy of the same file at
   3.0. **Do:** if a model is loaded again and again, write it once more after the wake-up:
   `dd if=F of=F.new bs=4M iflag=direct oflag=direct && mv F.new F`. Don't compare loading times without knowing when a file was written.
+- **Copy a model out of project storage with 16 streams.** One stream got 21 MB/s, 8 got 107, 16 got 151 and 48 got 112. **Measured once.**
 - **Read into 2 MB pages.** The same reads gave 0.9 to 1.2 GB/s into normal pages and 2.8 to 3.2 into huge ones (`madvise` with `MADV_HUGEPAGE`).
 - **A replay through `mmap` looked 6 times too fast**, because the file cache kept the pages. Throw them out after each read.
 - **Half of the experts in memory would be enough** for agent text at about 1 ms per word, by a replay on two similar texts. Useful for a machine

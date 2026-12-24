@@ -14,25 +14,30 @@ reason for a failure often saves the next one. **Searchers who should work witho
 ## Second search, from 2026-12-24, 05:49 UTC
 
 Three searchers start from measured numbers only, and a checker looks up every idea. S1 works on memory to CPU, S2 on SSD to memory, S3 on the
-storage format. Their logs are in project storage, `small-cpu-model/new-algorithm-search-2/`.
+storage format. After about 34 ideas nothing was both new and useful. S2 has finished, with a [write-up][s2]. The logs are in project storage, `small-cpu-model/new-algorithm-search-2/`.
 
 | Idea | What came out | State |
 |---|---|---|
-| S1-1: notice when two of our four processors share one physical core, and let one sleep for 20 microseconds so that the host places it again | most pairs are gone after one to three tries. Finding such pairs is published, repairing them this way was not found | open. It wins back lost speed and doesn't beat a good placement |
+| S1-1: notice when two of our four processors share one physical core, and let one sleep for 20 microseconds so that the host places it again | the repair works, but in a good hour the host repairs most pairs itself, so an answer gains about 6 ms. Finding pairs is published, repairing them this way was not found | parked. It only pays in hours when pairs stay for long, which nobody has caught yet |
 | S1-2: put the most-read weights into the fastest pieces of memory | all 3,072 pieces are equally fast, and one round doesn't predict the next | failed |
 | S1-3: clear used lines from the core's cache early, to free its queue | slower, 9.5 to 10.2 instead of 15.3 to 16.7 GB/s. The extra instruction takes a place in the queue itself | failed |
 | S1-4: fetch data through the path for program code | 98 to 99% of the lines never arrived | failed |
 | S1-5: put single fetches evenly between the loads instead of in rows of 8 | 16.4 instead of 9.8 to 12.7 GB/s in a loop of its own, but 2 to 3.6% slower in the engine | failed |
 | S1-6: fetch at a fixed pace just below what memory gives | slower at every pace. Perfect overlap could win at most 11% of the expert time with 8 tokens per pass | failed. S2-6 tried the same and failed too |
 | S1-7: read an expert deeper the more its weight counts | 3 to 5% of a pass are left on paper | too small, led to S1-8 |
-| S1-8: read the gate first, then each unit's other two vectors only as deep as the gate asks for | about 2 instead of 4 bits on paper, 19 to 27% of a pass. The same core as S2-1 | open. Its parts are published. The test with real weights decides, because rounding errors that cancel each other today may stop doing so |
+| S1-8: read the gate first, then each unit's other two vectors only as deep as the gate asks for | with real weights 2.6 to 2.85 bits instead of 4.25, so 12 to 16% of a pass at best. On paper it was about 2 bits | parked. Its parts are published, and it needs a new quantizer and new kernels |
+| S1-9: read words the drafter is sure of with 3 bits, doubtful ones with 4 | 10% fewer bits double the loss (KL 0.042 instead of 0.020), even if the doubt is known in advance | failed. Doubtful words look back at a past that was written coarsely |
+| S1-10: touch a few lines of a page and let the hardware fetch the rest | 5 to 9% of the lines came by themselves, through the same queue | failed |
+| S1-11: keep hot weights in the memory lines that lie nearest | nearly all 60,000 lines take 120 to 150 ns, and rounds don't agree on which are faster | failed |
+| S1-12: let the machine search for its fastest reading order | the best of 256 random orders was also sequential, 69.9 against 66.4 GB/s. Half of them were 20% slower or worse | failed |
 | S2-1: read as many bits of each weight as the value it is multiplied with needs | up to a third fewer bytes, but only if every column decides alone. From groups of 8 on nothing is left | dropped, published |
 | S2-2: round the weights again for the running conversation, from the exact ones on the SSD | not tested | dropped, published |
-| S2-3: read some weights from the SSD while the cores read memory | works beside it at 3 GB/s without slowing the cores, but the bytes land in memory and must be read from there again | failed |
+| S2-3: read some weights from the SSD while the cores read memory | works beside it at 3 GB/s without slowing the cores, but the bytes reach a core no faster than from memory | failed |
 | S2-4: a record per word on the SSD with the exact result of its average state | saves 0.01 to 0.10 of 4 bits | failed |
 | S2-5: let words further ahead use only the experts that are loaded anyway | right in 68% of the cases, the small drafter in about 75% | failed |
 | S2-7: throw out used lines so that the fixed 200 MB stay in the shared cache | halves the reading speed, a pass takes 35 to 58 instead of 16 to 23 ms | failed. S1-3 had found the same |
-| S2-8: write experts back unchanged, so that the disk moves them to its fast layer | 3.0 instead of 0.67 GB/s for every later read after a wake-up | open. The principle is published for flash. Only for models that don't fit in memory |
+| S2-8: write experts back unchanged, so that the disk moves them to its fast layer | waiting for the disk fell from 57 to 21 ms per token, in one replay with 40% of the experts in memory. The file stays the same to the bit | works, but its core is published for flash. Only for models that don't fit in memory, or are loaded twice |
+| S2-9: let experts that are chosen together cancel each other's rounding errors | 11% less error on new text, worth 0.08 of 4 bits. With little text it only learned by heart | too small, published in part |
 | S3-1: give every line of 64 bytes a price and a value, and read only what is worth it | about half of the expert bytes on paper, the biggest saving so far | dropped, published |
 | S3-2: keep a small correction for the directions this conversation uses | 128 directions hold 65 to 72% of the energy | dropped, published. S2 had the same idea a minute later |
 | S3-3: store ready-made mixtures of columns in spare memory | half the bytes for 4 to 8 times the space, on paper | dropped, published |
@@ -40,6 +45,12 @@ storage format. Their logs are in project storage, `small-cpu-model/new-algorith
 | S3-5: round the most used experts again for this conversation | worth about 0.5 bits per weight | dropped, published. The same as S2-2 |
 | S3-6: two copies with opposite errors, read in turns | KL 0.042 instead of 0.045 and 0.051, worth 0.09 bits | failed, attention averages over too few words |
 | S3-7: alternate experts that wait for memory with experts that wait for arithmetic | 20 to 25% faster on paper, 8 to 13% slower when built | failed, and published |
+| S3-8: let guessed words leave the pass half-way when they look wrong | not tested. This model decides in its last five layers, so a wrong guess shows too late | dropped, published, and measured in the first search |
+| S3-9: store what experts have in common only once | the most similar rows are hardly more alike than chance | failed |
+| S3-10: look up page addresses ahead of the stream | nothing waits for them, and extra look-ups cost speed | failed |
+| S3-11: repair only the choice of experts | 29% of the loss goes through that choice, but the one cheap repair reads 14% more to win 5% | failed |
+| S3-12: place weights by address so that the stream can't push the fixed ones out of the shared cache | the fixed part still came back at the speed of memory. The cache doesn't follow the address bits we control | failed |
+| S3-13: read all weights coarsely, then more bits for the rows that matter | not tested. The fourth idea of the same family (S2-1, S1-8, S3-1) | dropped, published |
 
 ## What the searches teach
 
@@ -50,7 +61,9 @@ About the model and the machine:
 - **A saving per single column vanishes in groups**, and processors work in groups of 16 or 32.
 - **There is no spare time for work per line.** A core that streams has about 1 microsecond left per 1,632 lines. One more instruction per line
   halved the speed in two separate tests.
-- **What is left:** more bytes per second, a better overlap of reading and computing (6 to 13% at most), or more words per pass.
+- **The past must be accurate.** S1-9 and S3-4 both showed that words written with fewer bits hurt later words more than themselves.
+- **Plain sequential reading is already the best order.** A new layout has to keep long runs.
+- **What is left:** a better overlap of reading and computing (6 to 13% at most), more words per pass, or a model that doesn't fit in memory.
 
 About searching:
 
@@ -61,7 +74,11 @@ About searching:
 - **Searchers with the same numbers repeat each other.** Three times two of them had the same idea, and two tests were built twice. Give each its own
   starting point, and let them read each other's newest entries before building a test.
 - **Don't add up times from an artificial run.** S3-7 promised 20 to 25% that way, and the real mix could lose only 6 to 13%.
-- **Compare with the real file from the start.** S3-5 looked like 0.65 bits against a quick rounding and was 0.5 against the file we use.
+- **Compare with the real file from the start.** S3-5 looked like 0.65 bits against a quick rounding and was 0.5 against the file we use. S1-8 fell
+  from 2 to 2.7 bits with real weights.
+- **Two rows of numbers that agree to four digits mean a step did nothing.** That is how a wrongly turned matrix in S1-8 was found.
+- **Test on words the fit hasn't seen.** S2-9 had almost no error on its own text and 1.4 times the old error on new text.
+- **Take times from `date`.** One searcher guessed them, up to 35 minutes ahead.
 - **Check where the data ended up.** The first version of S1-4 showed 39 GB/s from one core and looked like a breakthrough, but nothing had arrived.
 - **Memory notes load by themselves.** All three searchers were shown result lists of the first search at the start and wrote that down. Whoever
   needs a fresh mind has to start where no such notes exist.
@@ -69,3 +86,4 @@ About searching:
 
 [guess]: https://github.com/Jint3x/inference-engineering/blob/9dca414/small-cpu-model/new-algorithm-search-guessing/README.md
 [search]: https://github.com/Jint3x/inference-engineering/blob/1047ab9/small-cpu-model/new-algorithm-search-weights/README.md
+[s2]: https://github.com/Jint3x/inference-engineering/blob/c124a92/small-cpu-model/new-algorithm-search-ssd/README.md
