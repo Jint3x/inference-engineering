@@ -100,6 +100,30 @@ index 62ae5b8..c732f40 100644
    private:
      // Python values plus JSON true/false/null.
      common_peg_parser python_or_json_value();
+diff --git a/common/chat.cpp b/common/chat.cpp
+index 6420652..166ace7 100644
+--- a/common/chat.cpp
++++ b/common/chat.cpp
+@@ -2205,6 +2205,7 @@ void common_chat_session::apply_sampling(common_params_sampling & sampling) cons
+         // drop the schema grammar when the template does not use it, since it would reject the generation prompt
+         sampling.grammar = {};
+     }
++    sampling.templated         = true;
+     sampling.grammar_lazy      = grammar_lazy;
+     sampling.generation_prompt = generation_prompt_text;
+     sampling.preserved_tokens.insert(preserved_tokens.begin(), preserved_tokens.end());
+diff --git a/common/common.h b/common/common.h
+index 84b507d..f8db991 100644
+--- a/common/common.h
++++ b/common/common.h
+@@ -287,6 +287,7 @@ struct common_params_sampling {
+     std::vector<common_grammar_trigger> grammar_triggers; // optional triggers (for lazy grammars)
+     std::string                         json_schema;      // schema the output-format grammar was built from, applied through the chat template
+     std::set<llama_token>               preserved_tokens;
++    bool                                templated = false; // the prompt comes from a chat template
+ 
+     std::vector<llama_logit_bias> logit_bias;     // logit biases to apply
+     std::vector<llama_logit_bias> logit_bias_eog; // pre-calculated logit biases for EOG tokens
 diff --git a/common/ngram-map.cpp b/common/ngram-map.cpp
 index d1cb451..b5af289 100644
 --- a/common/ngram-map.cpp
@@ -215,8 +239,73 @@ index ef0fed7..58a8bb8 100644
                      }
  
                      arg_rules.push_back(p.tool_arg(
+diff --git a/common/sampling.cpp b/common/sampling.cpp
+index 078bfd9..d3851c9 100644
+--- a/common/sampling.cpp
++++ b/common/sampling.cpp
+@@ -109,6 +109,23 @@ struct ring_buffer {
+     std::vector<T> data;
+ };
+ 
++// "<s>" and "</s>" that the vocabulary reads as plain characters (see llama_vocab) have to be written that way too. Pairs of these
++// tokens and the token with their first characters, which gets their probability
++static std::vector<std::pair<llama_token, llama_token>> common_tokens_to_spell_out(const llama_vocab * vocab, bool templated) {
++    std::vector<std::pair<llama_token, llama_token>> result;
++    for (const llama_token token : { llama_vocab_bos(vocab), llama_vocab_eos(vocab) }) {
++        const std::string text = token == LLAMA_TOKEN_NULL ? "" : llama_vocab_get_text(vocab, token);
++        // without a chat template, "</s>" is the only end of a text
++        if (text == "<s>" || (text == "</s>" && templated)) {
++            const auto spelled = common_tokenize(vocab, text, false, true);
++            if (spelled.size() > 1) {
++                result.emplace_back(token, spelled[0]);
++            }
++        }
++    }
++    return result;
++}
++
+ struct common_sampler {
+     common_params_sampling params;
+ 
+@@ -125,6 +142,8 @@ struct common_sampler {
+     // for rejection sampling; independent of the draft, or the target distribution is not preserved
+     std::mt19937 rng;
+ 
++    std::vector<std::pair<llama_token, llama_token>> spell_out;
++
+     void reset() {
+         prev.clear();
+ 
+@@ -160,6 +179,11 @@ struct common_sampler {
+             for (llama_token token_id = 0; token_id < n_vocab; token_id++) {
+                 cur[token_id] = llama_token_data{token_id, logits[token_id], 0.0f};
+             }
++            for (const auto & [token, first] : spell_out) {
++                const float a = cur[token].logit, b = cur[first].logit;
++                cur[first].logit = std::max(a, b) + std::log1p(std::exp(-std::fabs(a - b)));
++                cur[token].logit = -INFINITY;
++            }
+         }
+ 
+         cur_p = { cur.data(), cur.size(), -1, false };
+@@ -449,6 +473,7 @@ struct common_sampler * common_sampler_init(
+         /* .cur_p   = */ {},
+         // mix it, the chain and the draft are seeded from this one too
+         /* .rng     = */ std::mt19937(llama_sampler_get_seed(chain) ^ 0x9e3779b9u),
++        /* .spell_out = */ common_tokens_to_spell_out(vocab, params.templated),
+     };
+ 
+     return result;
+@@ -533,6 +558,7 @@ struct common_sampler * common_sampler_clone(common_sampler * gsmpl) {
+         /* .cur     = */ gsmpl->cur,
+         /* .cur_p   = */ gsmpl->cur_p,
+         /* .rng     = */ gsmpl->rng,
++        /* .spell_out = */ gsmpl->spell_out,
+     };
+ }
+ 
 diff --git a/common/speculative.cpp b/common/speculative.cpp
-index 6c35362..8f9fe9f 100644
+index 6c35362..156f045 100644
 --- a/common/speculative.cpp
 +++ b/common/speculative.cpp
 @@ -198,6 +198,7 @@ struct common_speculative_impl {
@@ -265,7 +354,7 @@ index 6c35362..8f9fe9f 100644
                  if (state) {
                      // reserved up front, so the views of the earlier tokens stay valid
                      GGML_ASSERT(block_state.size() + n_embd_dec <= block_state.capacity());
-@@ -1637,12 +1643,24 @@ public:
+@@ -1637,12 +1643,31 @@ public:
              }
  
              // DSpark: read from the first draft slot, truncate below the confidence threshold
@@ -280,7 +369,14 @@ index 6c35362..8f9fe9f 100644
 -                if (conf && conf[(size_t) idx * n_embd_dec] < params.p_min) {
 -                    break;
 +                if (conf) {
-+                    p_reached *= conf[(size_t) idx * n_embd_dec];
++                    float p = conf[(size_t) idx * n_embd_dec];
++                    if (packed_greedy) {
++                        // here it is the share of the token among the words of the drafter, which is too sure of itself. Fitted on 20
++                        // answers of MiniCPM5: 0.29 log loss instead of 0.38 with the confidence head
++                        p = std::min(std::max(p, 1e-4f), 1.0f - 1e-4f);
++                        p = 1.0f / (1.0f + std::exp(0.594f - 0.707f * std::log(p / (1.0f - p))));
++                    }
++                    p_reached *= p;
 +                    if (p_reached < params.p_min) {
 +                        break;
 +                    }
@@ -292,7 +388,7 @@ index 6c35362..8f9fe9f 100644
                  }
  
                  common_sampler_sample(smpl, ctx_dft, idx, true);
-@@ -3597,6 +3615,7 @@ bool common_speculative_process(common_speculative * spec, const common_batch &
+@@ -3597,6 +3622,7 @@ bool common_speculative_process(common_speculative * spec, const common_batch &
      }
  
      for (auto & impl : spec->impls) {
@@ -300,7 +396,7 @@ index 6c35362..8f9fe9f 100644
          result = result && impl->process(batch);
      }
  
-@@ -3765,8 +3784,9 @@ void common_speculative_print_stats(const common_speculative * spec) {
+@@ -3765,8 +3791,9 @@ void common_speculative_print_stats(const common_speculative * spec) {
              std::ostringstream oss;
              oss << std::fixed << std::setprecision(3) << impl->t_begin_us / 1000.0 << ", ";
              oss << std::fixed << std::setprecision(3) << impl->t_draft_us / 1000.0 << ", ";
@@ -1556,10 +1652,10 @@ index b048e38..44d307b 100644
      const int ncols_interleaved = 8;
 diff --git a/ggml/src/ggml-cpu/flash-attn-gqa.h b/ggml/src/ggml-cpu/flash-attn-gqa.h
 new file mode 100644
-index 0000000..515f6f9
+index 0000000..86f39bb
 --- /dev/null
 +++ b/ggml/src/ggml-cpu/flash-attn-gqa.h
-@@ -0,0 +1,679 @@
+@@ -0,0 +1,709 @@
 +#pragma once
 +
 +// Flash attention for models in which many query heads share one key and value head (grouped-query attention).
@@ -1578,8 +1674,9 @@ index 0000000..515f6f9
 +// on the position, so a token gets the same bits however many others are computed with it.
 +//
 +// Converting an earlier token takes longer than using it for one query. So with a few queries the converted blocks are kept
-+// for the next token, which takes as much memory as the keys and values themselves. A block is converted again if a
-+// fingerprint of its keys has changed. GGML_ATTN_KEEP=0 switches this off.
++// for the next token, which takes as much memory as the keys and values themselves. A block is converted again when one of
++// its rows has been written (GGML_OP_SET_ROWS), or when a fingerprint of its keys has changed, which finds other ways to change
++// them, such as loading a saved state. GGML_ATTN_KEEP=0 switches this off.
 +//
 +// Included by ops.cpp.
 +
@@ -1974,11 +2071,12 @@ index 0000000..515f6f9
 +        return { (int32_t *) at, (int32_t *) v, (float *) scales, (float *) scales + BLOCK, (__m512i *) ((float *) scales + 2 * BLOCK) };
 +    }
 +
++    static inline std::mutex lock;
++    static inline std::map<const void *, std::shared_ptr<kept_blocks>> all;     // by the address of the keys
++
 +    // The blocks for the keys and values of this operation, or null if there is no memory for them
 +    static std::shared_ptr<kept_blocks> find(const plan & p, const ggml_tensor * k, const ggml_tensor * v) {
 +        static const bool wanted = [] { const char * s = getenv("GGML_ATTN_KEEP"); return !s || atoi(s); }();
-+        static std::mutex lock;
-+        static std::map<const void *, std::shared_ptr<kept_blocks>> all;
 +        static int64_t uses = 0;
 +        if (!wanted) {
 +            return nullptr;
@@ -1995,22 +2093,34 @@ index 0000000..515f6f9
 +        found->last_use = ++uses;
 +        return found->reserve(p.n_kv / BLOCK) ? found : nullptr;
 +    }
++
++    // This row in memory is about to change
++    static void forget(const char * row) {
++        std::lock_guard<std::mutex> guard(lock);
++        auto it = all.upper_bound(row);
++        if (it == all.begin()) {
++            return;
++        }
++        const kept_blocks & found = *(--it)->second;
++        const int64_t index = (row - (const char *) it->first) / found.stride / BLOCK;
++        for (int64_t kv_head = 0; index < (int64_t) found.parts.size() * PART && kv_head < found.heads; kv_head++) {
++            _mm512_store_si512(found.get(kv_head, index).fingerprint, _mm512_setzero_si512());
++        }
++    }
 +};
 +
-+// Changes if any of the keys change. Every number of a key depends on the token, its position and all tokens before it, so
-+// the first 32 of them are enough. Values are always written together with their keys.
++// A part of every eighth key. Whatever changes keys without GGML_OP_SET_ROWS changes many in a row, and every number of a key
++// depends on the token, its position and all tokens before it.
 +static inline __m512i take_fingerprint(const ggml_tensor * k, int64_t kv_head, int64_t first) {
-+    const char * row = (const char *) k->data + kv_head * k->nb[2] + first * k->nb[1];
++    const char * row = (const char *) k->data + kv_head * k->nb[2] + (first + 7) * k->nb[1];
 +    const __m512i mix = _mm512_set1_epi64(0x9e3779b97f4a7c15);
-+    __m512i a = mix, b = _mm512_set1_epi64(0x2545f4914f6cdd1d);
-+    for (int64_t i = 0; i < BLOCK; i += 2, row += 2 * k->nb[1]) {
-+        const __m512i x = _mm512_loadu_si512(row), y = _mm512_loadu_si512(row + k->nb[1]);
++    __m512i a = mix;
++    for (int64_t i = 0; i < BLOCK / 8; i++, row += 8 * k->nb[1]) {
++        const __m512i x = _mm512_loadu_si512(row);
 +        _mm_prefetch(row + BLOCK * k->nb[1], _MM_HINT_T0);
-+        _mm_prefetch(row + (BLOCK + 1) * k->nb[1], _MM_HINT_T0);
 +        a = _mm512_add_epi64(_mm512_rol_epi64(_mm512_xor_si512(a, x), 23), _mm512_mul_epu32(_mm512_xor_si512(a, x), mix));
-+        b = _mm512_add_epi64(_mm512_rol_epi64(_mm512_xor_si512(b, y), 29), _mm512_mul_epu32(_mm512_xor_si512(b, y), mix));
 +    }
-+    return _mm512_or_si512(_mm512_xor_si512(a, _mm512_rol_epi64(b, 32)), _mm512_set1_epi64(1));
++    return _mm512_or_si512(a, _mm512_set1_epi64(1));
 +}
 +
 +// The queries t0 to t0 + n_queries of the heads that share kv_head, as integers
@@ -2191,6 +2301,18 @@ index 0000000..515f6f9
 +
 +}  // namespace gqa
 +
++// Call before the rows of a GGML_OP_SET_ROWS are written
++static void ggml_flash_attn_gqa_forget_rows(const ggml_tensor * dst) {
++    const ggml_tensor * index = dst->src[1];
++    if (dst->type != GGML_TYPE_F16) {
++        return;
++    }
++    for (int64_t i = 0; i < ggml_nelements(index); i++) {
++        const int64_t row = index->type == GGML_TYPE_I64 ? ((const int64_t *) index->data)[i] : ((const int32_t *) index->data)[i];
++        gqa::kept_blocks::forget((const char *) dst->data + row * dst->nb[1]);
++    }
++}
++
 +static size_t ggml_flash_attn_gqa_work_size(const ggml_tensor * dst, int nth) {
 +    const gqa::plan p(dst, nth);
 +    return nth * p.size_thread() + p.size_shared() + 128;
@@ -2237,6 +2359,10 @@ index 0000000..515f6f9
 +        gqa::finish(dst, p, parts.data(), p.items, 0, i / p.n_head, head);
 +    }
 +}
++
++#else
++
++static void ggml_flash_attn_gqa_forget_rows(const ggml_tensor *) {}
 +
 +#endif
 diff --git a/ggml/src/ggml-cpu/fused-products.h b/ggml/src/ggml-cpu/fused-products.h
@@ -3085,10 +3211,25 @@ index 425aaf3..3f8b015 100644
  #ifdef GGML_USE_OPENMP
      GGML_PRINT_DEBUG("thread #%d compute-done cplan %p\n", state->ith, (const void *)cplan);
 diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
-index 44135fa..a8ad3e5 100644
+index 44135fa..00b77fa 100644
 --- a/ggml/src/ggml-cpu/ops.cpp
 +++ b/ggml/src/ggml-cpu/ops.cpp
-@@ -8935,6 +8935,19 @@ void ggml_compute_forward_top_k(
+@@ -5741,9 +5741,14 @@ static void ggml_compute_forward_set_rows_impl(
+     }
+ }
+ 
++static void ggml_flash_attn_gqa_forget_rows(const ggml_tensor * dst);     // flash-attn-gqa.h
++
+ void ggml_compute_forward_set_rows(
+         const ggml_compute_params * params,
+         ggml_tensor * dst) {
++    if (params->ith == 0) {
++        ggml_flash_attn_gqa_forget_rows(dst);
++    }
+ 
+     const ggml_tensor * src0 = dst->src[0];
+     const ggml_tensor * src1 = dst->src[1];
+@@ -8935,6 +8940,19 @@ void ggml_compute_forward_top_k(
      }
  }
  
@@ -3108,7 +3249,7 @@ index 44135fa..a8ad3e5 100644
  static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
          const ggml_compute_params * params,
          ggml_tensor * dst,
-@@ -9725,6 +9738,12 @@ void ggml_compute_forward_flash_attn_ext(
+@@ -9725,6 +9743,12 @@ void ggml_compute_forward_flash_attn_ext(
          case GGML_PREC_F32:
          case GGML_PREC_BF16:
              {
@@ -3748,6 +3889,26 @@ index 741da34..a51136f 100644
    #endif
      if (result != 0) {
          // Handle allocation failure
+diff --git a/src/llama-vocab.cpp b/src/llama-vocab.cpp
+index 0220f4f..b363607 100644
+--- a/src/llama-vocab.cpp
++++ b/src/llama-vocab.cpp
+@@ -3468,7 +3468,15 @@ void llama_vocab::impl::load(llama_model_loader & ml, const LLM_KV & kv) {
+ 
+     // build special tokens cache
+     {
++        // MiniCPM5 ends its answers with <|im_end|>. It can neither read nor write "<s>" and "</s>" in a text, such as HTML or a regular
++        // expression, when they are special tokens, so they are plain characters there (LLAMA_PLAIN_S=0 turns this off)
++        const char * env = getenv("LLAMA_PLAIN_S");
++        const bool plain_s = pre_type == LLAMA_VOCAB_PRE_TYPE_MINICPM5 && token_to_id.count("<|im_end|>") > 0 && !(env && !strcmp(env, "0"));
++
+         for (llama_token id = 0; id < (llama_token) n_tokens; ++id) {
++            if (plain_s && (id_to_token[id].text == "<s>" || id_to_token[id].text == "</s>")) {
++                continue;
++            }
+             if (id_to_token[id].attr & (LLAMA_TOKEN_ATTR_CONTROL | LLAMA_TOKEN_ATTR_USER_DEFINED | LLAMA_TOKEN_ATTR_UNKNOWN)) {
+                 cache_special_tokens.push_back(id);
+             }
 diff --git a/src/models/dflash.cpp b/src/models/dflash.cpp
 index 547640f..52a93d3 100644
 --- a/src/models/dflash.cpp
@@ -3771,7 +3932,7 @@ index 547640f..52a93d3 100644
          const int64_t n_outputs     = cur->ne[1];
          const int64_t n_vocab       = (int64_t) model.vocab.n_tokens();
 diff --git a/src/models/dspark.cpp b/src/models/dspark.cpp
-index 445c2de..3cfac06 100644
+index 445c2de..cf8475d 100644
 --- a/src/models/dspark.cpp
 +++ b/src/models/dspark.cpp
 @@ -250,6 +250,12 @@ public:
@@ -3787,11 +3948,21 @@ index 445c2de..3cfac06 100644
  // DSpark (DFlash + Markov & Confidence head): Markov bias on the draft logits, chained per block position
  // rnn_state: [n_embd, n_tokens] per-token state of the Inkling2 rnn head (see llama_batch_ext_select_n_embd_state)
  //   anchor row: f_rnn, an extra rnn input; draft row i: [uniform | 1/temp | 0...] of its draw
-@@ -303,6 +309,22 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
+@@ -266,7 +272,7 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
+     GGML_ASSERT(w1 && w2 && "DSpark markov weights not loaded");
+ 
+     // confidence head is optional
+-    const bool has_conf = model.dspark_conf_proj != nullptr;
++    const bool has_conf = model.dspark_conf_proj != nullptr && !dspark_packs_greedy(g, model);
+ 
+     // rnn head: gated state carried across block positions
+     const bool is_rnn = model.dspark_joint_proj != nullptr;
+@@ -303,6 +309,23 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
  
      const int64_t n_embd = g.hparams.n_embd;
  
-+    // nobody reads the block logits: return each greedy token with its confidence in h_nextn, as [confidence, token].
++    // nobody reads the block logits: return each greedy token in h_nextn, as [share, token]. The share is the token's probability among
++    // the words of the drafter. It says more about whether the token is right than the confidence head, which isn't needed then.
 +    // everything stays in the draft vocabulary, so nothing as large as the target vocabulary is filled or copied.
 +    const bool packed_greedy = dspark_packs_greedy(g, model);
 +
@@ -3810,7 +3981,7 @@ index 445c2de..3cfac06 100644
      // n_rows values from offset off of the state at block position i, [n_rows, n_blocks]
      const auto state_rows = [&](int64_t n_rows, int64_t off, int64_t i) {
          return ggml_cont(ctx0, ggml_view_2d(ctx0, rnn_state, n_rows, n_blocks, (size_t) block_drafts * rnn_state->nb[1],
-@@ -361,9 +383,10 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
+@@ -361,9 +384,10 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
      ggml_tensor * cat      = nullptr;
      ggml_tensor * cat_conf = nullptr;
      ggml_tensor * cat_draw = nullptr;
@@ -3822,7 +3993,7 @@ index 445c2de..3cfac06 100644
  
      if (!sample_from_anchor) {
          // bonus anchor slot: pass the logits through unbiased, pad the (unread) confidence column
-@@ -413,7 +436,7 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
+@@ -413,7 +437,7 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
          if (model.dspark_markov_w2_b) {
              bias = ggml_add(ctx0, bias, model.dspark_markov_w2_b);
          }
@@ -3831,38 +4002,26 @@ index 445c2de..3cfac06 100644
              // reduced draft vocab: scatter the bias to the target rows (base is -inf on the others)
              const int64_t n_draft_vocab = bias->ne[0];
              ggml_tensor * full = ggml_fill(ctx0, ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, 1, n_vocab, n_blocks), 0.0f);
-@@ -434,6 +457,7 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
-             cat = cat ? ggml_concat(ctx0, cat, col, 1) : col;
-         }
- 
-+        ggml_tensor * conf_i = nullptr; // [1, n_blocks]
-         if (has_conf) {
-             // confidence head input: predicts per-position acceptance
-             ggml_tensor * conf_inp   = res->t_embd; // [n_embd, n_tok]
-@@ -448,9 +472,21 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
-             conf = ggml_sigmoid(ctx0, conf);
- 
+@@ -450,7 +474,17 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
              cat_conf = cat_conf ? ggml_concat(ctx0, cat_conf, conf, 1) : conf;
-+            conf_i   = conf;
          }
  
 -        if (rnn_state) {
 +        if (packed_greedy) {
 +            prev = ggml_argmax(ctx0, col); // [n_blocks]
++            ggml_tensor * share = ggml_reshape_3d(ctx0, ggml_soft_max(ctx0, col), 1, col->ne[0], n_blocks);
++            share = ggml_reshape_2d(ctx0, ggml_get_rows(ctx0, share, ggml_reshape_2d(ctx0, prev, 1, n_blocks)), 1, n_blocks);
 +            if (d2t_i32) {
 +                prev = ggml_reshape_1d(ctx0, ggml_get_rows(ctx0, d2t_i32, prev), n_blocks);
 +            }
 +            ggml_tensor * token = ggml_reshape_2d(ctx0, ggml_cast(ctx0, prev, GGML_TYPE_F32), 1, n_blocks);
-+            if (!conf_i) {
-+                conf_i = ggml_fill(ctx0, ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, 1, n_blocks), 1.0f);
-+            }
-+            ggml_tensor * pair = ggml_concat(ctx0, conf_i, token, 0);
++            ggml_tensor * pair = ggml_concat(ctx0, share, token, 0);
 +            cat_pack = cat_pack ? ggml_concat(ctx0, cat_pack, pair, 1) : pair;
 +        } else if (rnn_state) {
              ggml_tensor * packed = nullptr;
              if (greedy) {
                  prev   = ggml_argmax(ctx0, col);
-@@ -464,6 +500,14 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
+@@ -464,6 +498,14 @@ static void build_dspark_markov_head(llm_graph_context & g, const llama_model &
          }
      }
  
@@ -3877,7 +4036,7 @@ index 445c2de..3cfac06 100644
      if (cat_draw) {
          // position-major like cat; restore ubatch block-major order
          ggml_tensor * draws = ggml_reshape_3d(ctx0, cat_draw, n_embd, n_blocks, block_drafts);
-@@ -532,7 +576,7 @@ llama_model_dflash::graph_dspark::graph_dspark(const llm_graph_params & params)
+@@ -532,7 +574,7 @@ llama_model_dflash::graph_dspark::graph_dspark(const llm_graph_params & params)
  
      ggml_tensor * cur = build_layers(inp_tokens);
  
