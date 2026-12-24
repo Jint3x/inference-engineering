@@ -14,11 +14,12 @@ reason for a failure often saves the next one. **Searchers who should work witho
 ## Second search, from 2026-12-24, 05:49 UTC
 
 Three searchers start from measured numbers only, and a checker looks up every idea. S1 works on memory to CPU, S2 on SSD to memory, S3 on the
-storage format. After about 34 ideas nothing was both new and useful. S2 has finished, with a [write-up][s2]. The logs are in project storage, `small-cpu-model/new-algorithm-search-2/`.
+storage format. After 37 ideas one was both useful and not found anywhere, S1-1. S2 and S3 have finished, with write-ups for [the SSD][s2] and
+[the storage format][s3]. The logs are in project storage, `small-cpu-model/new-algorithm-search-2/`.
 
 | Idea | What came out | State |
 |---|---|---|
-| S1-1: notice when two of our four processors share one physical core, and let one sleep for 20 microseconds so that the host places it again | the repair works, but in a good hour the host repairs most pairs itself, so an answer gains about 6 ms. Finding pairs is published, repairing them this way was not found | parked. It only pays in hours when pairs stay for long, which nobody has caught yet |
+| **S1-1: notice when two of our four processors share one physical core, and let the two slowest threads sleep in turns for 300 microseconds, so that the host places them again** | answers that start on a shared core: 61.7 instead of 47.2 tokens/s, passes 354 instead of 405 ms. 5 to 36% of the starts were affected, depending on the minute | **works, and the repair was not found in 15 searches.** It wins back lost speed and doesn't beat a good placement. Still being tested on a second container, where most slow starts had another cause and the repair cost 3 GB/s |
 | S1-2: put the most-read weights into the fastest pieces of memory | all 3,072 pieces are equally fast, and one round doesn't predict the next | failed |
 | S1-3: clear used lines from the core's cache early, to free its queue | slower, 9.5 to 10.2 instead of 15.3 to 16.7 GB/s. The extra instruction takes a place in the queue itself | failed |
 | S1-4: fetch data through the path for program code | 98 to 99% of the lines never arrived | failed |
@@ -30,6 +31,7 @@ storage format. After about 34 ideas nothing was both new and useful. S2 has fin
 | S1-10: touch a few lines of a page and let the hardware fetch the rest | 5 to 9% of the lines came by themselves, through the same queue | failed |
 | S1-11: keep hot weights in the memory lines that lie nearest | nearly all 60,000 lines take 120 to 150 ns, and rounds don't agree on which are faster | failed |
 | S1-12: let the machine search for its fastest reading order | the best of 256 random orders was also sequential, 69.9 against 66.4 GB/s. Half of them were 20% slower or worse | failed |
+| S1-13: send some lines past the second cache, to use two roads at once | 64.9 instead of 71.4 GB/s. Both roads end in the same queue | failed |
 | S2-1: read as many bits of each weight as the value it is multiplied with needs | up to a third fewer bytes, but only if every column decides alone. From groups of 8 on nothing is left | dropped, published |
 | S2-2: round the weights again for the running conversation, from the exact ones on the SSD | not tested | dropped, published |
 | S2-3: read some weights from the SSD while the cores read memory | works beside it at 3 GB/s without slowing the cores, but the bytes reach a core no faster than from memory | failed |
@@ -50,7 +52,9 @@ storage format. After about 34 ideas nothing was both new and useful. S2 has fin
 | S3-10: look up page addresses ahead of the stream | nothing waits for them, and extra look-ups cost speed | failed |
 | S3-11: repair only the choice of experts | 29% of the loss goes through that choice, but the one cheap repair reads 14% more to win 5% | failed |
 | S3-12: place weights by address so that the stream can't push the fixed ones out of the shared cache | the fixed part still came back at the speed of memory. The cache doesn't follow the address bits we control | failed |
-| S3-13: read all weights coarsely, then more bits for the rows that matter | not tested. The fourth idea of the same family (S2-1, S1-8, S3-1) | dropped, published |
+| S3-13: read all weights coarsely, then more bits for the rows that matter | with a first look at 2 bits, about 2.3 bits per expert weight lost nothing (KL 0.0447 against 0.0453). That is a simulation, and layers of bits cost about 0.7 bits more in a real file | published. Still the best lead for the engine. Build a real file and repeat the test first |
+| S3-14: S3-4 with coarse reading only where the next word is clear | the clean-up reads as much as the coarse words save | failed on paper |
+| S3-15: keep the rounding errors in the extra layers of bits and multiply them with the unpredictable part of the input | works, 0.10 to 0.15 bits better than plain layers, about 1% of a pass | too small. Known in audio coding, not found for model weights |
 
 ## What the searches teach
 
@@ -77,7 +81,12 @@ About searching:
 - **Compare with the real file from the start.** S3-5 looked like 0.65 bits against a quick rounding and was 0.5 against the file we use. S1-8 fell
   from 2 to 2.7 bits with real weights.
 - **Two rows of numbers that agree to four digits mean a step did nothing.** That is how a wrongly turned matrix in S1-8 was found.
-- **Test on words the fit hasn't seen.** S2-9 had almost no error on its own text and 1.4 times the old error on new text.
+- **Put a known method into every table and check that it wins.** In the first test of S3-15 even normal rounding methods came out in the wrong
+  order, so the test could show nothing.
+- **Don't write an idea off for its cost too early.** S3-15 needed a table that was too big, and a second look made it 8 times smaller. S1-1 was called
+  useless after a test in a good minute with the wrong nap.
+- **Every repair has to be read too.** S3-11, S3-14 and S3-15 all work and cost a large part of what they save.
+- **Test on words the fit hasn't seen.** Statistics from the same conversation doubled the gain of S3-15. S2-9 had almost no error on its own text and 1.4 times the old error on new text.
 - **Take times from `date`.** One searcher guessed them, up to 35 minutes ahead.
 - **Check where the data ended up.** The first version of S1-4 showed 39 GB/s from one core and looked like a breakthrough, but nothing had arrived.
 - **Memory notes load by themselves.** All three searchers were shown result lists of the first search at the start and wrote that down. Whoever
@@ -87,3 +96,4 @@ About searching:
 [guess]: https://github.com/Jint3x/inference-engineering/blob/9dca414/small-cpu-model/new-algorithm-search-guessing/README.md
 [search]: https://github.com/Jint3x/inference-engineering/blob/1047ab9/small-cpu-model/new-algorithm-search-weights/README.md
 [s2]: https://github.com/Jint3x/inference-engineering/blob/c124a92/small-cpu-model/new-algorithm-search-ssd/README.md
+[s3]: https://github.com/Jint3x/inference-engineering/blob/0120a44/small-cpu-model/new-algorithm-search-format/README.md
