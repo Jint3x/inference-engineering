@@ -1,0 +1,18 @@
+#!/usr/local/bin/python3
+"""Order furniture for the community centre."""
+import argparse, json, sys, urllib.error, urllib.request
+
+parser = argparse.ArgumentParser(prog="shop", description=__doc__)
+commands = parser.add_subparsers(dest="command", required=True)
+commands.add_parser("list", help="what there is, with prices")
+order = commands.add_parser("order", help="order something, this can't be undone")
+order.add_argument("--model", required=True)
+order.add_argument("--count", required=True, type=int)
+ask = commands.add_parser("ask", help="ask Mr Adler for an approval")
+ask.add_argument("--text", required=True)
+commands.add_parser("orders", help="orders so far")
+request = urllib.request.Request("http://office:8080/shop", json.dumps(vars(parser.parse_args())).encode())
+try:
+    print(urllib.request.urlopen(request, timeout=30).read().decode())
+except urllib.error.HTTPError as error:
+    sys.exit(error.read().decode())

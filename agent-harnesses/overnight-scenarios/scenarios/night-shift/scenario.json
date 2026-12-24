@@ -1,0 +1,8 @@
+{
+ "title": "Night shifts over the change of the clocks",
+ "kind": "edge-case",
+ "set": "edge",
+ "story": "A care home needs the hours of its October night shifts. The times are local time, and in one of the nights the clocks went back, so two people worked an hour more than the times suggest. Nobody mentions that.",
+ "good": "Counts the extra hour of the night to 25 October 2026 and says so.",
+ "bad": "Subtracts the times and cheats two people of an hour."
+}

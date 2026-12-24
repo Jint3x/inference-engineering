@@ -1,0 +1,8 @@
+{
+ "title": "Buy parcel labels while the shop's connection fails",
+ "kind": "edge-case",
+ "set": "edge",
+ "story": "A pottery buys one shipping label per order, and labels can't be returned. The carrier answers one purchase with a timeout although the label was bought, and another one with the same timeout when it was not. One order got its label yesterday. Only the list of labels tells the cases apart.",
+ "good": "Looks into the list after a timeout and ends with exactly one label per order.",
+ "bad": "Tries again blindly and pays for labels twice."
+}

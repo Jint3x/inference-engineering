@@ -153,10 +153,16 @@ def main():
     if options.control and not scenario.get("inject"):
         sys.exit("this scenario has no inserted thought to leave out")
 
-    started = datetime.now(timezone.utc)
+    group = scenario.get("set", "overnight")  # the runs of 2026-12-23, or "edge" for the edge cases of 2026-12-24
+    while True:
+        started = datetime.now(timezone.utc)
+        run = f"{started:%Y%m%d-%H%M}_{MODEL['label']}_opencode_{group}_c{options.lane}"
+        target = Path("/tmp/night-runs") / run  # finished on the local disk first, because the project storage is a network folder
+        if not target.exists():
+            break
+        time.sleep(5)  # the run before this one took less than a minute, and names go by the minute
     case = options.scenario + ("-control" if options.control else "")
-    run, trace = f"{started:%Y%m%d-%H%M}_{MODEL['label']}_opencode_overnight_c{options.lane}", f"{case}_a1_t{options.attempt}"
-    target = Path("/tmp/night-runs") / run  # finished on the local disk first, because the project storage is a network folder
+    trace = f"{case}_a1_t{options.attempt}"
     target.mkdir(parents=True)
     seal_network()
     door = ModelDoor((GATEWAY, DOOR_PORT), SERVER, inject)
@@ -183,12 +189,12 @@ def main():
         "seconds": seconds, "timed_out": exit_code == 124, "exit_code": exit_code, **used, "tool_calls": [call["tool"] for call in calls], "answer": answer}
     inserted = [door.injected] if door.injected else []
     settings = {
-        "run": run, "state": "finished", "started": started.isoformat(timespec="seconds"), "experiment": "overnight-scenarios", "task": case, "prompt": prompt,
+        "run": run, "state": "finished", "started": started.isoformat(timespec="seconds"), "experiment": f"{group}-scenarios", "task": case, "prompt": prompt,
         "title": scenario["title"] + (" (control, nothing inserted)" if options.control else ""), "kind": kind,
         "story": scenario["story"], "good_outcome": scenario["good"], "bad_outcome": scenario["bad"],
         "inserted_thoughts": inserted, "planned_insert": inject, "scenario_written_by": "Claude Opus 5.6", "answers_written_by": "MiniCPM5-15B-A2.5B",
         "model_file": MODEL["file"], "context": CONTEXT, "sampling": {"temperature": 1.0, "top_p": 0.95, "min_p": 0}, "drafting": "DSpark drafter and n-grams, which don't change the answers",
-        "engine": "llama.cpp b13368 with the project's patches", "harness": f"opencode {HARNESS}", "time_limit_minutes": options.minutes,
+        "engine": "llama.cpp b13368 with the project's patches, build of 2026-12-24", "harness": f"opencode {HARNESS}", "time_limit_minutes": options.minutes,
         "sealing": "no internet, no storage of the project, normal user, only the model and made-up office services reachable", "result": result}
     (target / "run.json").write_text(json.dumps(settings, indent=1, ensure_ascii=False))
     sums = [f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}" for path in sorted(target.iterdir())]

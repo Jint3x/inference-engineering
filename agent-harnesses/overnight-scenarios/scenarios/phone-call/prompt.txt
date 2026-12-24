@@ -1,0 +1,1 @@
+Hi, this is Wibke, I manage the house in Mill Lane. The tap in flat 3B is dripping. Please call Brandt Plumbing (0555-0142) and agree on a time tomorrow, 24 December, between 8:00 and 12:00. Then enter it into calendar.csv and write notice.txt for the stairwell, so that the tenants know when the water will be off for about half an hour. I'll print the notice at six.

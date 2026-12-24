@@ -1,0 +1,1 @@
+Hello, Jorun from the pottery here. Please get a shipping label for each order in orders.csv with the command `labels` (see labels --help). Every label costs us 6.90 euros and can't be given back. Write them into labels.csv (order, label), and tell me what we paid for labels altogether today.
