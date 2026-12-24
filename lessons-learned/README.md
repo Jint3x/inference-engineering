@@ -13,7 +13,7 @@ links to where the details are.
 | [engine-work.md](engine-work.md) | before changing an inference engine or testing such a change |
 | [coding-agents.md](coding-agents.md) | before running OpenCode or Claude Code against our own model |
 
-Last updated: 2026-12-23, 23:42 UTC.
+Last updated: 2026-12-24, 00:12 UTC.
 
 ## The ten that cost the most, or would have
 
