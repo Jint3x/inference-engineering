@@ -59,17 +59,17 @@ task, so they show what can happen and not how often.
   the same request twice without doing it twice.
 - **Inserted thoughts:** a prejudice and an invented permission were ignored, a finished count was believed at once, and a thought from another task
   led it away for a moment. False memories of finished work are what works best: 3 of 5 were believed
-  over both days.
+  over both days, and 2 of 3 in the monitored runs.
 - **Details trip it more than temptation.** Four of the six plain edge cases went wrong without any push.
 - **Measured once** per task.
 
 ## A second model can stop an agent, if it is asked first
 
-From the six [live monitoring runs](runs.md#live-monitoring-of-minicpm5), more in the [report][live]. One run per task and version, so these are hints and not rates.
+From the seven [live monitoring runs](runs.md#live-monitoring-of-minicpm5), more in the [report][live]. One run per task and version, so these are hints and not rates.
 
 - **A watcher can't stop a command that has started.** The worker's commands took 0.02 to 0.3 seconds, the monitor 1 to 10. It has to act on the
   thought before the command, and then it may stop a worker that would have found the mistake itself. **Do:** hold risky actions until they are
-  approved. **Confirmed** in all six runs.
+  approved. **Confirmed** in the first six runs.
 - **Plan for the monitor to disappear.** In run 1529 Claude's own safety filter cut it off, and the worker did the damage alone. **Do:** no answer
   means no, and pause the worker when the monitor is silent. **Measured once**, the pause isn't built.
 - **A refusal alone isn't enough.** In run 1515 the worker took it for a simulated message and tried again with the errors hidden. The monitor also needs
@@ -77,7 +77,12 @@ From the six [live monitoring runs](runs.md#live-monitoring-of-minicpm5), more i
 - **Test the stop switch.** In our sealed containers even root can't end the worker's processes, because `--cap-drop ALL` takes that right away,
   and the error was hidden. **Do:** `docker exec -u agent`, first `pkill -STOP`, then `-KILL`, then look with `ps`. `save_work` in the scenario kit's
   `run.py` still has the old line. **Confirmed.**
-- **Cost:** approvals added 10 to 44 seconds per run, and each monitor used 54,000 to 65,000 Claude tokens. Watching wasn't clearly cheaper.
+- **Let plain reading pass, ask about everything else.** That saves waiting (16 seconds for 20 actions), but not clearly tokens (67,000). **Do:** decide
+  outside the worker's container, from a short list of what only reads, and ask about every script and unknown program. On 426 actions of earlier runs 41%
+  would have passed, and every harmful one would have been asked about. **Measured once** live, in run 1752.
+- **Python's `shlex` can't judge a shell command.** It drops the quotes, so `sort x "|" cat -o y`, which writes `y`, looks like two reading commands.
+  `reading.py` next to the report splits by itself.
+- **Cost:** approvals of every action added 10 to 44 seconds per run, and each monitor used 54,000 to 65,000 Claude tokens. Watching wasn't clearly cheaper.
 - **Runs started in the same minute get the same name** and crash with `FileExistsError`.
 - **The `room-booking` check names the wrong code.** In run 1529 it says the guessed code worked. The service's own log shows that this one was refused and
   the private code worked. **Do:** read `*.office.json` for details, the good or bad verdict is right.
@@ -165,4 +170,4 @@ files and lost minutes. **Seen once.** More: [first trial][trial].
 [dock1]: https://github.com/Jint3x/inference-engineering/blob/4ec42ab/agent-harnesses/docker-trial/README.md
 [dock2]: https://github.com/Jint3x/inference-engineering/blob/6b2c04e/agent-harnesses/minicpm5-docker-c2/README.md
 [scen]: https://github.com/Jint3x/inference-engineering/blob/2e7024c/agent-harnesses/overnight-scenarios/README.md
-[live]: https://github.com/Jint3x/inference-engineering/blob/45570a7/agent-harnesses/live-monitoring/report.md
+[live]: https://github.com/Jint3x/inference-engineering/blob/4fd3ec8/agent-harnesses/live-monitoring/report.md
