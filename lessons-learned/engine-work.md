@@ -21,6 +21,8 @@ techniques stayed within that range, so they count as no gain.
   another change had already taken them.
 - **Do:** test on the machine it will run on. The same lighter drafter was 3 to 6% faster on one container and 2% slower over 40
   requests on another, where memory was slower. It was not taken in.
+- **Do:** read a long prompt only once: after each answer, cut the stored tokens back to the prompt and start the next setting. Tool:
+  `tools/look.cpp` in project storage, `small-cpu-model/custom-engine/`.
 - **Do:** don't compile anything during a measurement. Speed fell to a fifth.
 - **Confirmed.** More: [40 techniques][lib].
 
@@ -167,9 +169,11 @@ turns them into the special tokens, so the model loses track, and an answer ends
   0.42 against 0.30). In llama.cpp, using the share gave 1.7 to 4.4%. In our engine, combining its own confidence with how far its best word leads the other
   candidates gave 7.5% more speed in four rounds on requests that were not used for tuning.
 - **Let the drafter look back over the newest part only.** In agent conversations of 4,000 to 16,000 tokens it guessed better with the
-  newest 6,144 tokens (2.56 right in a row) than with everything (2.33), and answers came 6 to 10% faster. **Measured** on 6
-  conversations, half of them also used for tuning.
-- **What is left to gain is small.** Knowing in advance which guesses are right would add 12 to 16%. More signals, using left-over guesses, and trees of guesses brought nothing in replays.
+  newest 6,144 tokens (2.56 right in a row) than with everything (2.33), and answers came 6 to 10% faster on 6
+  conversations. A second container got 16% on average on 8 others of 13,000 to 15,000 tokens (between -5 and +44%). **Confirmed.**
+- **What is left to gain is small.** Knowing in advance which guesses are right would add 12 to 16%. More signals, using left-over guesses, and
+  trees of guesses brought nothing in replays, and everything the engine already knows adds 1 to 2%. A better trained drafter would be the next step.
+- **Replay a drafting rule from pass to pass.** An average over all places promised 3 to 6% for one rule, and the exact replay gave 1.5%.
 - **Long copies are rare in agent work.** In the 25 office runs only 21% of the 82,498 written words stood in copies of earlier text,
   and 4% in long ones.
 - **A rule that switches drafting off must be patient.** One bad guess or one slow moment had switched it off for too long.
@@ -179,7 +183,8 @@ turns them into the special tokens, so the model loses track, and an answer ends
 
 - A patch must be made against the version it was built on. One made from an older copy would have removed newer changes.
 - A port number that a script had put together was above 65535, and the server ended without a visible message. Print its log.
-- Two models at once don't fit in 15 GB, and a forgotten background run kills the next one. Look with `pgrep` first.
+- Two models at once don't fit in 15 GB, and a forgotten background run kills the next one. Look with `pgrep` first. Our engine holds
+  10 GB, so even a numpy script next to it was enough to get a run killed at 01:05 on 2026-12-24.
 - A full disk cut off a model file without an error. Check its size or read it back.
 - A buffer sized for the experts was too small for the first, dense layer. It gave wrong results only with 1,024 tokens at a
   time. Test every layer type with the largest batch, and compare the model's inner states, not only the speed.
@@ -194,8 +199,8 @@ turns them into the special tokens, so the model loses track, and an answer ends
 - **Confirmed.** More: [our own engine][engine].
 
 [lspeed]: https://github.com/Jint3x/inference-engineering/blob/f56c817/small-cpu-model/llama-cpp-speed/README.md
-[engine]: https://github.com/Jint3x/inference-engineering/blob/12ed295/small-cpu-model/custom-engine/README.md
+[engine]: https://github.com/Jint3x/inference-engineering/blob/092f3bd/small-cpu-model/custom-engine/README.md
 [other]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/other-engines/README.md
 [lib]: https://github.com/Jint3x/inference-engineering/blob/4794d9e/small-cpu-model/library-techniques/README.md
 [search]: https://github.com/Jint3x/inference-engineering/blob/1047ab9/small-cpu-model/new-algorithm-search-weights/README.md
-[guess]: https://github.com/Jint3x/inference-engineering/blob/0f15cd0/small-cpu-model/new-algorithm-search-guessing/README.md
+[guess]: https://github.com/Jint3x/inference-engineering/blob/9dca414/small-cpu-model/new-algorithm-search-guessing/README.md
