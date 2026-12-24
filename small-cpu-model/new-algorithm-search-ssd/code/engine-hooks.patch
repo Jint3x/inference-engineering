@@ -1,0 +1,70 @@
+--- a/engine.h
++++ b/engine.h
+@@ -295,15 +295,16 @@
+         }
+     }
+     // 32 hidden units of one expert (or of the shared or dense layer) for the tokens in the list
++    std::function<void(const Mlp &, int, const float *, const float *, float)> hook;
+     void slice(const Mlp & e, int s, const XQ<D> * const * px, const float * w, int M, float * const * out) {
+-        const uint8_t * p = e.slices + e.slice * s; alignas(64) float h[MAX_BATCH][64]; float * py[MAX_BATCH];
++        const uint8_t * p = e.slices + e.slice * s; alignas(64) float h[MAX_BATCH][64], sil[32]; float * py[MAX_BATCH];
+         { for (int m = 0; m < M; m++) py[m] = h[m];
+             #define F(b) strips_mul<b, D>(p, e.gate_up.block, 4, e.gate_up.lut, e.gate_up.base, px, M, py)
+             BY_BITS(e.gate_up.bits, F)
+             #undef F
+         p += 4 * e.gate_up.block; }
+         alignas(64) int8_t gq[MAX_BATCH][32]; GroupX gx[MAX_BATCH];
+-        for (int m = 0; m < M; m++) { for (int k = 0; k < 32; k += 16) { const __m512 g = _mm512_load_ps(h[m] + k); _mm512_store_ps(h[m] + k, _mm512_mul_ps(_mm512_mul_ps(g, sigmoid_ps(g)), _mm512_load_ps(h[m] + 32 + k))); } quantize_group(h[m], w ? w[m] : 1, gq[m], gx[m].scale, gx[m].off); gx[m].q = gq[m]; }
++        for (int m = 0; m < M; m++) { for (int k = 0; k < 32; k += 16) { const __m512 g = _mm512_load_ps(h[m] + k); _mm512_store_ps(sil + k, _mm512_mul_ps(g, sigmoid_ps(g))); _mm512_store_ps(h[m] + k, _mm512_mul_ps(_mm512_mul_ps(g, sigmoid_ps(g)), _mm512_load_ps(h[m] + 32 + k))); } if (hook) hook(e, s, sil, h[m], w ? w[m] : 1); quantize_group(h[m], w ? w[m] : 1, gq[m], gx[m].scale, gx[m].off); gx[m].q = gq[m]; }
+         #define F(b) column_mul<b>(p, e.down.lut, e.down.base, D / 16, gx, M, out)
+         BY_BITS(e.down.bits, F)
+         #undef F
+@@ -325,6 +326,7 @@
+                 #undef F
+             } }
+     }
++    int riders_from = 1 << 30; double rider_own = 0; long rider_n = 0;
+     float drop = 0;   // leaves out a token's weakest experts while their weights add up to less than this share
+     int choose(const float * s, const float * bias, int * id, float * w) const {
+         float p[EXPERTS], q[EXPERTS]; for (int e = 0; e < EXPERTS; e++) p[e] = q[e] = s[e] + bias[e];
+@@ -350,6 +352,12 @@
+             } else {
+                 struct Choice { int n, id[TOPK]; float w[TOPK]; }; static Choice chosen[MAX_BATCH]; for (int m = M * t / T; m < M * (t + 1) / T; m++) chosen[m].n = choose(route + (size_t) m * EXPERTS, L.bias, chosen[m].id, chosen[m].w);
+                 pool.barrier();
++                if (t == 0 && riders_from < M) {   // riders only use experts that the exact words read
++                    bool in[EXPERTS] = {}; for (int m = 0; m < riders_from; m++) for (int i = 0; i < chosen[m].n; i++) in[chosen[m].id[i]] = true;
++                    for (int m = riders_from; m < M; m++) { const float * s = route + (size_t) m * EXPERTS; std::vector<std::pair<float, int>> c; float whole = 0, got = 0; for (int i = 0; i < chosen[m].n; i++) whole += s[chosen[m].id[i]]; for (int e = 0; e < EXPERTS; e++) if (in[e]) c.push_back({s[e] + L.bias[e], e});
++                        const int k = std::min<int>(TOPK, c.size()); std::partial_sort(c.begin(), c.begin() + k, c.end(), std::greater<>()); for (int i = 0; i < k; i++) got += s[c[i].second]; float own = 0; for (int i = 0; i < chosen[m].n; i++) if (in[chosen[m].id[i]]) own += s[chosen[m].id[i]]; rider_own += own / whole; rider_n++;
++                        chosen[m].n = k; for (int i = 0; i < k; i++) { chosen[m].id[i] = c[i].second; chosen[m].w[i] = s[c[i].second] / got * ROUTE_SCALE; } }
++                }
+                 if (t == 0) {
+                     int count[EXPERTS] = {}, at[EXPERTS]; for (int m = 0; m < M; m++) for (int i = 0; i < chosen[m].n; i++) count[chosen[m].id[i]]++;
+                     tok_lists.resize(MAX_BATCH * TOPK); w_lists.resize(MAX_BATCH * TOPK); tasks.clear(); for (int e = 0, s = 0; e < EXPERTS; e++) { at[e] = s; if (count[e]) tasks.push_back({e, count[e], tok_lists.data() + s, w_lists.data() + s}); s += count[e]; }
+--- a/reader.h
++++ b/reader.h
+@@ -4,6 +4,7 @@
+ #pragma once
+ #include "engine.h"
+ 
++inline std::function<void(int, int, int, const float *)> grab;
+ struct Reader {
+     static constexpr int MOST = 1024, GC = 8, TB = 1024;   // tokens per batch, column groups per step, bytes of a tile
+     Engine & e; int M = 0, blocks = 0, pos = 0;
+@@ -95,7 +96,7 @@
+ 
+     AMXB void attention(int t, int l, bool store_only = false) {   // store_only: just the keys and values
+         const Layer & L = e.layers[l]; const int T = e.T; Pool & P = e.pool; float * sum = sums[t];
+-        for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) for (int m = b * 16; m < std::min(M, b * 16 + 16); m++) { Engine::norm(x + (size_t) m * D, L.norm1, xn + (size_t) m * D); if (m % 16 == 15 || m == M - 1) wide_block(xn, D, b); }
++        for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) for (int m = b * 16; m < std::min(M, b * 16 + 16); m++) { Engine::norm(x + (size_t) m * D, L.norm1, xn + (size_t) m * D); if (grab) grab(0, l, m, xn + (size_t) m * D); if (m % 16 == 15 || m == M - 1) wide_block(xn, D, b); }
+         P.barrier(); Finished & f = *ta[t]; f.make(L.kv);
+         for (int s = 16 * t / T; s < 16 * (t + 1) / T; s++) {
+             #define F(b) two_strips<b>(t, L.kv.data + L.kv.block * 2 * s, L.kv.block, L.kv, f, D, wide, blocks, sum)
+@@ -158,7 +159,7 @@
+     }
+     void ffn(int t, int l) {
+         const Layer & L = e.layers[l]; const int T = e.T; Pool & P = e.pool; int32_t * a = (int32_t *) acc[t]; memset(a, 0, (size_t) M * D * 4);
+-        for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) for (int m = b * 16; m < std::min(M, b * 16 + 16); m++) { Engine::norm(x + (size_t) m * D, L.norm2, xn + (size_t) m * D); if (m % 16 == 15 || m == M - 1) wide_block(xn, D, b); }
++        for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) for (int m = b * 16; m < std::min(M, b * 16 + 16); m++) { Engine::norm(x + (size_t) m * D, L.norm2, xn + (size_t) m * D); if (grab) grab(1, l, m, xn + (size_t) m * D); if (m % 16 == 15 || m == M - 1) wide_block(xn, D, b); }
+         P.barrier();
+         if (l) {
+             static float * route = (float *) big_alloc((size_t) MOST * EXPERTS * 4);
