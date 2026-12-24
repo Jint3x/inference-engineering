@@ -48,6 +48,7 @@ struct Draft {
     void feed(int M, int pos, int from = 0, const float * states = nullptr) {
         const double t0 = now();
         e.pool.run([&](int t) {
+            tape.clear(); if (!tape.off) { const int s0 = D / 16 * t / e.T, s1 = D / 16 * (t + 1) / e.T; tape.push(fc.data + fc.block * s0, fc.block * (s1 - s0)); for (int k = N * 32 * t / e.T, z = N * 32 * (t + 1) / e.T; k < z;) { const int j = std::min(z, (k / 32 + 1) * 32); const Mat & K = layer[k / 32].kv; tape.push(K.data + K.block * (k % 32), K.block * (j - k)); k = j; } }
             const int T = e.T, a = M * t / T, b = M * (t + 1) / T; const XQ<FEAT> * px[MAX_BATCH]; const XQ<D> * ph[MAX_BATCH]; float * py[MAX_BATCH]; for (int m = 0; m < M; m++) { px[m] = &fq[m]; ph[m] = &hq[m]; }
             for (int m = a; m < b; m++) quantize<FEAT>((states ? states : e.tapped) + (size_t) (from + m) * FEAT, fq[m]);
             e.pool.barrier();
@@ -78,6 +79,11 @@ struct Draft {
         if (!e.tq) { e.tq = (XQ<D> *) big_alloc(MAX_BATCH * sizeof(XQ<D>)); e.turned = (float *) big_alloc((size_t) MAX_BATCH * D * 4); }
         e.pool.run([&](int t) {
             const int T = e.T, h0 = HEADS * t / T, h1 = HEADS * (t + 1) / T; const XQ<D> * px[MAX_BATCH]; float * py[MAX_BATCH]; float * acc = e.acc[t];
+            tape.clear(); if (!tape.off) {
+                for (int l = 0; l < N; l++) { const L & Y = layer[l]; const int a = 32 * t / T, b = 32 * (t + 1) / T, c = Y.mlp.n * t / T, z = Y.mlp.n * (t + 1) / T; tape.push(Y.kv.data + Y.kv.block * a, Y.kv.block * (b - a)); tape.push(Y.q.data + Y.q.block * 8 * h0, Y.q.block * 8 * (h1 - h0)); 
+                    tape.push(Y.out.data + Y.out.block * 4 * h0, Y.out.block * 4 * (h1 - h0)); tape.push(Y.mlp.slices + Y.mlp.slice * c, Y.mlp.slice * (z - c)); }
+                e.plan_output(t); if (words) { const int V = words->strips(); tape.tail--; tape.end = tape.run[tape.tail % Tape::ROOM].at; tape.push(words->data + e.rough.block * (V * t / T), e.rough.block * (V * (t + 1) / T - V * t / T)); }
+            }
             for (int l = 0; l < N; l++) {
                 const L & Y = layer[l]; e.inputs(t, M, Y.norm1, px, nullptr);
                 for (int s = 32 * t / T; s < 32 * (t + 1) / T; s++) { for (int m = 0; m < M; m++) py[m] = e.kvb + (size_t) m * 2 * KD + s * 16;
@@ -117,10 +123,12 @@ struct Draft {
         });
         int prev = last;
         for (int m = 0; m < M; m++) {
-            alignas(64) float r[RANK]; const uint16_t * a = w1 + (size_t) prev * RANK; for (int i = 0; i < RANK; i++) r[i] = bf16_to_float(a[i]); int b = 0; float top = -INFINITY;
-            for (int k = 0; k < KEEP; k++) { const uint16_t * z = w2 + (size_t) ids[m][k] * RANK; __m512 s = _mm512_setzero_ps(); for (int i = 0; i < RANK; i += 16) s = _mm512_fmadd_ps(_mm512_castsi512_ps(_mm512_slli_epi32(_mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *) (z + i))), 16)), _mm512_load_ps(r + i), s); const float v = sc[m][k] + _mm512_reduce_add_ps(s); if (v > top) { top = v; b = ids[m][k]; } }
+            alignas(64) float r[RANK], score[KEEP]; const uint16_t * a = w1 + (size_t) prev * RANK; for (int i = 0; i < RANK; i++) r[i] = bf16_to_float(a[i]); int b = 0; float top = -INFINITY;
+            for (int k = 0; k < KEEP; k++) { const uint16_t * z = w2 + (size_t) ids[m][k] * RANK; __m512 s = _mm512_setzero_ps(); for (int i = 0; i < RANK; i += 16) s = _mm512_fmadd_ps(_mm512_castsi512_ps(_mm512_slli_epi32(_mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *) (z + i))), 16)), _mm512_load_ps(r + i), s); const float v = sc[m][k] + _mm512_reduce_add_ps(s); score[k] = v; if (v > top) { top = v; b = ids[m][k]; } }
             float c = conf_b; const float * hm = e.hidden + (size_t) m * D; for (int i = 0; i < D; i++) c += conf[i] * hm[i]; for (int i = 0; i < RANK; i++) c += conf[D + i] * r[i];
-            sure[m] = 1 / (1 + std::exp(-c)); out[m] = prev = b;
+            // The drafter's own confidence is too high, and the share of its best word says more. Weights fitted on 9 written answers (2,743 words).
+            float all = 0; for (int k = 0; k < KEEP; k++) all += std::exp(score[k] - top); const float share = std::min(1 / all, 0.9999f), own = std::clamp(c, -9.2f, 9.2f);
+            sure[m] = 1 / (1 + std::exp(0.777f - 0.174f * own - 0.519f * std::log(share / (1 - share)))); out[m] = prev = b;
         }
         time += now() - t0;
     }

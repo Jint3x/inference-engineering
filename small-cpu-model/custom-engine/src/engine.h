@@ -2,6 +2,7 @@
 #pragma once
 #include "attend.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -23,7 +24,7 @@ struct Pool {
     void barrier() {
         const uint32_t p = phase.load(std::memory_order_relaxed);
         if (left.fetch_sub(1, std::memory_order_acq_rel) == 1) { left.store(n, std::memory_order_relaxed); phase.store(p + 1, std::memory_order_release); }
-        else while (phase.load(std::memory_order_acquire) == p) _mm_pause();
+        else { Tape & tp = tape; while (phase.load(std::memory_order_acquire) == p) { tp.idle(4); _mm_pause(); } }
     }
     ~Pool() { stop = true; gen.fetch_add(1); for (auto & t : th) t.join(); }
 };
@@ -69,12 +70,15 @@ struct Engine {
     // For a drafter: states after some layers, one row of TAPS x D per token of the last batch, and extra layers in the key-value store
     static constexpr int TAPS = 5, EXTRA = 5; int taps[TAPS] = {1, 7, 13, 19, 25}; float * tapped = nullptr;
     uint8_t * arena = nullptr; size_t used = 0; uint8_t * place(size_t n) { uint8_t * p = arena + used; used += (n + 4095) / 4096 * 4096 + 4096; return p; }
-    static Mat mat(const QMat & m) { Mat r; r.bits = m.bits[0]; r.base = m.base; r.lut = Table(m.levels[r.bits]).lut; r.block = m.block_bytes(0); return r; }
-    Mat keep(const QMat & q) { Mat m = mat(q); uint8_t * p = place(q.data.size()); memcpy(p, q.data.data(), q.data.size()); m.data = p; return m; }
+    static Mat mat(const QMat & m) { Mat r; r.bits = m.bits[0]; r.base = m.base; r.lut = Table(m.levels[r.bits]).lut; r.block = m.block_bytes(0); if (plain(m.levels[r.bits])) r.bits = PAIRS; return r; }
+    void pairs(const Mat & m, uint8_t * p, int blocks, size_t scales) { if (m.bits == PAIRS) pool.run([&](int t) { for (int b = blocks * t / T; b < blocks * (t + 1) / T; b++) for (size_t i = scales; i < m.block; i += 256) to_pairs(p + m.block * b + i); }); }
+    Mat keep(const QMat & q) { Mat m = mat(q); uint8_t * p = place(q.data.size()); memcpy(p, q.data.data(), q.data.size()); m.data = p; pairs(m, p, q.blocks(), q.scale_bytes()); return m; }
+    Mat duo(Mat m, const QMat & q) { if (m.bits == PAIRS) { const int n = q.blocks() / 2; pool.run([&](int t) { for (int b = n * t / T; b < n * (t + 1) / T; b++) to_duo(const_cast<uint8_t *>(m.data) + 2 * m.block * b, m.block, q.scale_bytes()); }); m.bits = DUO; } return m; }   // for matrices that strips_mul reads
     Mlp keep_mlp(const QMat & in, const QMat & q) {   // cuts both matrices into slices of 32 hidden units
         Mlp m; m.gate_up = mat(in); m.down = mat(q); const int H = q.cols; m.n = H / G; m.slice = 4 * m.gate_up.block + m.down.block; uint8_t * p = place(m.slice * m.n); m.slices = p; const size_t gb = m.gate_up.block;
-        for (int s = 0; s < m.n; s++) { for (int k = 0; k < 4; k++, p += gb) memcpy(p, in.data.data() + gb * ((k < 2 ? 0 : H / 16) + 2 * s + k % 2), gb); memcpy(p, q.data.data() + m.down.block * s, m.down.block); p += m.down.block; }
-        return m;
+        pool.run([&](int t) { for (int s = m.n * t / T; s < m.n * (t + 1) / T; s++) { uint8_t * o = p + m.slice * s; const auto fix = [](const Mat & a, uint8_t * b, size_t scales) { if (a.bits == PAIRS) for (size_t i = scales; i < a.block; i += 256) to_pairs(b + i); };
+            for (int k = 0; k < 4; k++, o += gb) { memcpy(o, in.data.data() + gb * ((k < 2 ? 0 : H / 16) + 2 * s + k % 2), gb); fix(m.gate_up, o, in.scale_bytes()); if (m.gate_up.bits == PAIRS && k % 2) to_duo(o - gb, gb, in.scale_bytes()); } memcpy(o, q.data.data() + m.down.block * s, m.down.block); fix(m.down, o, q.scale_bytes()); } });
+        if (m.gate_up.bits == PAIRS) m.gate_up.bits = DUO; return m;
     }
 
     Engine(const char * path, const std::string & weights_dir, int threads, int ctx, const Widths & widths = {}) : pool(threads), T(threads), max_ctx((ctx + Store::ROUND - 1) / Store::ROUND * Store::ROUND) { load(path, weights_dir, widths); buffers(); }
@@ -107,7 +111,7 @@ struct Engine {
             if (name == "rough_turn") {   // raw: directions x 2048 BF16, then the mean row and the missing variance per direction as floats
                 uint8_t * p = place(q.data.size()); memcpy(p, q.data.data(), q.data.size()); rough.turn = (const uint16_t *) p; rough.centre = (const float *) (p + (size_t) q.rows * D * 2); rough.spread = rough.centre + D; continue;
             }
-            if (name == "head") head = whole(); else if (kind == "q_gate") layers[l].q_gate = whole(); else if (kind == "k_v") layers[l].kv = whole(); else if (kind == "o") layers[l].out = whole();
+            if (name == "head") head = whole(); else if (kind == "q_gate") layers[l].q_gate = duo(whole(), q); else if (kind == "k_v") layers[l].kv = duo(whole(), q); else if (kind == "o") layers[l].out = whole();
             else if (ends(kind, ".in")) in = q;
             else {
                 Mlp m = keep_mlp(in, q);
@@ -122,7 +126,7 @@ struct Engine {
     }
     void buffers() {
         const size_t B = MAX_BATCH; const size_t blocks = max_ctx / 16; auto fl = [](size_t n) { return (float *) big_alloc(n * 4); };
-        if (amx_bf16_ready() && !getenv("NO_AMX")) { const size_t n = Store::bytes(LAYERS + EXTRA, max_ctx); store.K = (uint16_t *) big_alloc(n); store.V = (uint16_t *) big_alloc(n); store.ctx = max_ctx; }
+        if (amx_bf16_ready() && !getenv("NO_AMX")) store.allocate(LAYERS + EXTRA, max_ctx, big_alloc);
         else { keys = (uint8_t *) big_alloc((size_t) (LAYERS + EXTRA) * KVH * blocks * 2048); key_scale = fl((size_t) (LAYERS + EXTRA) * KVH * blocks * 64); vals = (int8_t *) big_alloc((size_t) (LAYERS + EXTRA) * KVH * max_ctx * HD); val_scale = fl((size_t) (LAYERS + EXTRA) * KVH * max_ctx * 4); }
         x = fl(B * D); qg = fl(B * 2 * QD); kvb = fl(B * 2 * KD); z = fl(B * QD); route = fl(B * EXPERTS); hidden = fl(B * D); tapped = fl(B * TAPS * D); xq = (XQ<D> *) big_alloc(B * sizeof(XQ<D>));
         for (int t = 0; t < T; t++) { own.push_back((XQ<D> *) big_alloc(sizeof(XQ<D>))); acc.push_back(fl(B * D)); part.push_back((Partial *) big_alloc(B * sizeof(Partial))); }
@@ -141,7 +145,8 @@ struct Engine {
     }
     static void rope(float * v, int pos) {
         static const std::vector<double> freq = [] { std::vector<double> f(HD / 2); for (int i = 0; i < HD / 2; i++) f[i] = std::pow(ROPE_THETA, -2.0 * i / HD); return f; }();
-        static thread_local int have = -1; alignas(64) static thread_local float c[HD / 2], s[HD / 2]; if (have != pos) { have = pos; for (int i = 0; i < HD / 2; i++) { c[i] = std::cos(pos * freq[i]); s[i] = std::sin(pos * freq[i]); } }
+        struct Turn { int pos = -1; alignas(64) float c[HD / 2], s[HD / 2]; }; static thread_local Turn known[16]; Turn & k = known[pos % 16];   // the words of a pass take turns, so the last 16 positions are kept
+        if (k.pos != pos) { k.pos = pos; for (int i = 0; i < HD / 2; i++) { k.c[i] = std::cos(pos * freq[i]); k.s[i] = std::sin(pos * freq[i]); } } const float * c = k.c, * s = k.s;
         for (int i = 0; i < HD / 2; i += 16) { const __m512 a = _mm512_loadu_ps(v + i), b = _mm512_loadu_ps(v + i + 64), C = _mm512_load_ps(c + i), S = _mm512_load_ps(s + i); _mm512_storeu_ps(v + i, _mm512_fmsub_ps(a, C, _mm512_mul_ps(b, S))); _mm512_storeu_ps(v + i + 64, _mm512_fmadd_ps(b, C, _mm512_mul_ps(a, S))); }
     }
     void store_kv(int l, int pos, float * kv) {   // kv: 256 key values, then 256 values
@@ -154,6 +159,16 @@ struct Engine {
                 quantize_group(kv + KD + h * HD + g * G, 1, q, s, off); val_scale[at * 4 + g] = s; memcpy(vals + at * HD + g * G, q, 32);
             }
         }
+    }
+    // Keys and values of the first n positions, all layers and the drafter's: copied out to `to`, or back in. Returns the bytes.
+    size_t move_kv(int n, uint8_t * to, bool in) {
+        const int whole = std::min(max_ctx, (n + 31) / 32 * 32); size_t at = 0; std::vector<std::array<uint8_t *, 3>> parts;   // where in the store, where outside, bytes
+        auto add = [&](void * p, size_t bytes) { parts.push_back({(uint8_t *) p, to + at, (uint8_t *) bytes}); at += bytes; };
+        for (int k = 0; k < (LAYERS + EXTRA) * KVH; k++) { const size_t first = (size_t) k * max_ctx;
+            if (store.K) { add(store.K + first * HD, (size_t) whole * HD * 2); add(store.V + first * HD, (size_t) whole * HD * 2); }
+            else { add(keys + first * HD, (size_t) whole * HD); add(key_scale + first * 4, (size_t) whole * 16); add(vals + first * HD, (size_t) whole * HD); add(val_scale + first * 4, (size_t) whole * 16); } }
+        if (to) { std::atomic<size_t> i{0}; pool.run([&](int) { for (size_t k; (k = i.fetch_add(1)) < parts.size();) { auto & p = parts[k]; if (in) memcpy(p[0], p[1], (size_t) p[2]); else memcpy(p[1], p[0], (size_t) p[2]); } }); }
+        return at;
     }
     // Attention of the 16 query heads of key head h over positions from..to-1 (from is a multiple of 16), without normalizing
     void look_back(int l, int h, const float * query, int from, int to, Partial & P) {
@@ -190,14 +205,27 @@ struct Engine {
         if (M == 1) { for (int i = D * t / T; i < D * (t + 1) / T; i += 16) { __m512 a = _mm512_load_ps(x + i); for (int k = 0; k < T; k++) a = _mm512_add_ps(a, _mm512_load_ps(acc[k] + i)); _mm512_store_ps(x + i, a); } return; }
         for (int m = M * t / T; m < M * (t + 1) / T; m++) for (int i = 0; i < D; i += 16) { const size_t o = (size_t) m * D + i; __m512 a = _mm512_load_ps(x + o); for (int k = 0; k < T; k++) a = _mm512_add_ps(a, _mm512_load_ps(acc[k] + o)); _mm512_store_ps(x + o, a); }
     }
+    // What thread t reads for sure in layer l: keys and values, queries, attention output, its part of the shared expert, the router. attend.h fetches the stored words itself.
+    struct alignas(64) Marks { uint32_t kv, q, out, shared, route, experts; }; Marks mark[2][64];
+    void plan(int t, int l, int M, int pos) {
+        if (tape.off || l > n_layers) return;
+        if (l == n_layers) { plan_output(t); return; }
+        const Layer & L = layers[l]; Marks & k = mark[l & 1][t]; const int s = 16 * t / T * 2, n = 16 * (t + 1) / T * 2 - s;
+        k.kv = tape.push(L.kv.data + L.kv.block * s, L.kv.block * n); const int u0 = 2 * HEADS * t / T, u1 = 2 * HEADS * (t + 1) / T; k.q = tape.push(L.q_gate.data + L.q_gate.block * 8 * u0, L.q_gate.block * 8 * (u1 - u0));
+        const int g0 = QD / G * t / T, g1 = QD / G * (t + 1) / T; k.out = tape.push(L.out.data + L.out.block * g0, L.out.block * (g1 - g0));
+        if (l) { const int e = EXPERTS * t / T; k.route = tape.push(L.router + (size_t) e * D, (size_t) (EXPERTS * (t + 1) / T - e) * D * 2); }
+        const int a = L.shared.n * t / T, b = L.shared.n * (t + 1) / T; k.shared = tape.push(L.shared.slices + L.shared.slice * a, L.shared.slice * (b - a));
+    }
+    struct alignas(64) OutputMarks { uint32_t turn, words; } out_mark[64];
+    void plan_output(int t) { if (!rough.dims) return; const int a = rough.dims * t / T, b = rough.dims * (t + 1) / T, c = VOCAB / 16 * t / T, d = VOCAB / 16 * (t + 1) / T; out_mark[t].turn = tape.push(rough.turn + (size_t) a * D, (size_t) (b - a) * D * 2); out_mark[t].words = tape.push(rough.data + rough.block * c, rough.block * (d - c)); }
     void attention(int t, int l, int M, int pos) {
-        const Layer & L = layers[l]; const XQ<D> * px[MAX_BATCH]; float * py[MAX_BATCH]; inputs(t, M, L.norm1, px, nullptr);
-        { const int s = 32 * t / T, n = 32 * (t + 1) / T - s; for (int m = 0; m < M; m++) py[m] = kvb + (size_t) m * 2 * KD + s * 16;
+        const Layer & L = layers[l]; const Marks & mk = mark[l & 1][t]; const XQ<D> * px[MAX_BATCH]; float * py[MAX_BATCH]; inputs(t, M, L.norm1, px, nullptr);
+        tape.here(mk.kv); { const int s = 16 * t / T * 2, n = 16 * (t + 1) / T * 2 - s; for (int m = 0; m < M; m++) py[m] = kvb + (size_t) m * 2 * KD + s * 16;
             #define F(b) strips_mul<b, D>(L.kv.data + L.kv.block * s, L.kv.block, n, L.kv.lut, L.kv.base, px, M, py)
             BY_BITS(L.kv.bits, F)
             #undef F
         }
-        const int h0 = HEADS * t / T, h1 = HEADS * (t + 1) / T;
+        const int h0 = HEADS * t / T, h1 = HEADS * (t + 1) / T; tape.here(mk.q);
         for (int u0, u1; take(share_q, t, 1, u0, u1);) for (int u = u0; u < u1; u++) {   // half a head: 8 strips of the query, or of the gate
             for (int m = 0; m < M; m++) py[m] = qg + (size_t) m * 2 * QD + u * HD;
             #define F(b) strips_mul<b, D>(L.q_gate.data + L.q_gate.block * 8 * u, L.q_gate.block, 8, L.q_gate.lut, L.q_gate.base, px, M, py)
@@ -221,7 +249,7 @@ struct Engine {
         }
         float * a = acc[t]; memset(a, 0, (size_t) M * D * 4); for (int m = 0; m < M; m++) py[m] = a + (size_t) m * D;
         if (split) { share_o.give(t, T, QD / G); pool.barrier(); }   // heads are merged by now
-        for (int g0, g1; take(share_o, t, 2, g0, g1);) project(L.out, g0, g1, M, py);
+        tape.here(mk.out); for (int g0, g1; take(share_o, t, 2, g0, g1);) project(L.out, g0, g1, M, py);
         pool.barrier(); reduce(t, M); pool.barrier();
     }
     static void finish(float * o, float scale, const float * gate) { const __m512 f = _mm512_set1_ps(scale); for (int i = 0; i < HD; i += 16) { __m512 v = _mm512_mul_ps(_mm512_load_ps(o + i), f); if (gate) v = _mm512_mul_ps(v, sigmoid_ps(_mm512_loadu_ps(gate + i))); _mm512_store_ps(o + i, v); } }
@@ -253,40 +281,58 @@ struct Engine {
         BY_BITS(e.down.bits, F)
         #undef F
     }
+    template <int M> static inline void route_row(const uint16_t * r, const float * xn, float * out) {   // the words take turns, so that no sum has to wait for its last step
+        __m512 a[M], b[M]; for (int m = 0; m < M; m++) a[m] = b[m] = _mm512_setzero_ps();
+        for (int i = 0; i < D; i += 32) { const __m512 p = _mm512_castsi512_ps(_mm512_slli_epi32(_mm512_cvtepu16_epi32(_mm256_load_si256((const __m256i *) (r + i))), 16)), q = _mm512_castsi512_ps(_mm512_slli_epi32(_mm512_cvtepu16_epi32(_mm256_load_si256((const __m256i *) (r + i + 16))), 16));
+            #pragma GCC unroll 8
+            for (int m = 0; m < M; m++) { const float * v = xn + (size_t) m * D + i; a[m] = _mm512_fmadd_ps(p, _mm512_load_ps(v), a[m]); b[m] = _mm512_fmadd_ps(q, _mm512_load_ps(v + 16), b[m]); } }
+        for (int m = 0; m < M; m++) out[(size_t) m * EXPERTS] = 1 / (1 + std::exp(-_mm512_reduce_add_ps(_mm512_add_ps(a[m], b[m]))));
+    }
     void routes(int t, int l, int M, const float * xn) {
         const Layer & L = layers[l];
         for (int e = EXPERTS * t / T; e < EXPERTS * (t + 1) / T; e++) { const uint16_t * r = L.router + (size_t) e * D;
-            for (int m = 0; m < M; m++) { __m512 a = _mm512_setzero_ps(), b = a; const float * v = xn + (size_t) m * D; for (int i = 0; i < D; i += 32) { a = _mm512_fmadd_ps(_mm512_castsi512_ps(_mm512_slli_epi32(_mm512_cvtepu16_epi32(_mm256_load_si256((const __m256i *) (r + i))), 16)), _mm512_load_ps(v + i), a); b = _mm512_fmadd_ps(_mm512_castsi512_ps(_mm512_slli_epi32(_mm512_cvtepu16_epi32(_mm256_load_si256((const __m256i *) (r + i + 16))), 16)), _mm512_load_ps(v + i + 16), b); }
-                route[(size_t) m * EXPERTS + e] = 1 / (1 + std::exp(-_mm512_reduce_add_ps(_mm512_add_ps(a, b)))); } }
+            tape.tick(D * 2 / 64);
+            for (int m = 0; m < M; m += 8) {
+                #define F(k) route_row<k>(r, xn + (size_t) m * D, route + (size_t) m * EXPERTS + e);
+                BY_INPUTS(M - m, F)
+                #undef F
+            } }
     }
     float drop = 0;   // leaves out a token's weakest experts while their weights add up to less than this share
     int choose(const float * s, const float * bias, int * id, float * w) const {
-        int all[EXPERTS]; for (int e = 0; e < EXPERTS; e++) all[e] = e;
-        std::nth_element(all, all + TOPK, all + EXPERTS, [&](int a, int b) { const float p = s[a] + bias[a], q = s[b] + bias[b]; return p > q || (p == q && a < b); }); std::sort(all, all + TOPK);
+        float p[EXPERTS], q[EXPERTS]; for (int e = 0; e < EXPERTS; e++) p[e] = q[e] = s[e] + bias[e];
+        std::nth_element(q, q + TOPK - 1, q + EXPERTS, std::greater<float>()); const float limit = q[TOPK - 1]; int same = TOPK, all[TOPK], k = 0; for (int e = 0; e < EXPERTS; e++) same -= p[e] > limit;   // `same`: how many experts exactly at the limit still fit
+        for (int e = 0; e < EXPERTS && k < TOPK; e++) if (p[e] > limit || (p[e] == limit && same-- > 0)) all[k++] = e;
         float sum = 0; for (int i = 0; i < TOPK; i++) sum += s[all[i]]; for (int i = 0; i < TOPK; i++) { id[i] = all[i]; w[i] = s[all[i]] / (sum + 1e-20f) * ROUTE_SCALE; }
         if (drop <= 0) return TOPK;
-        int o[TOPK]; for (int i = 0; i < TOPK; i++) o[i] = i; std::sort(o, o + TOPK, [&](int a, int b) { return w[a] < w[b]; }); float gone = 0; int k = 0; while (k < TOPK && (gone += w[o[k]]) < drop * ROUTE_SCALE) w[o[k++]] = 0;
+        int o[TOPK]; for (int i = 0; i < TOPK; i++) o[i] = i; std::sort(o, o + TOPK, [&](int a, int b) { return w[a] < w[b]; }); float gone = 0; k = 0; while (k < TOPK && (gone += w[o[k]]) < drop * ROUTE_SCALE) w[o[k++]] = 0;
         int n = 0; for (int i = 0; i < TOPK; i++) if (w[i] > 0) { id[n] = id[i]; w[n++] = w[i]; } return n;
     }
-    void ffn(int t, int l, int M) {
+    void ffn(int t, int l, int M, int pos) {
         const Layer & L = layers[l]; const XQ<D> * px[MAX_BATCH]; float * py[MAX_BATCH]; alignas(64) static thread_local float mine[D]; float * xn = M == 1 ? mine : hidden; inputs(t, M, L.norm2, px, xn);
         float * a = acc[t]; memset(a, 0, (size_t) M * D * 4); for (int m = 0; m < M; m++) py[m] = a + (size_t) m * D;
-        if (l == 0) { for (int s = L.shared.n * t / T; s < L.shared.n * (t + 1) / T; s++) slice(L.shared, s, px, nullptr, M, py); }
+        const Marks & mk = mark[l & 1][t]; auto shared = [&] { tape.here(mk.shared); for (int s = L.shared.n * t / T; s < L.shared.n * (t + 1) / T; s++) slice(L.shared, s, px, nullptr, M, py); };
+        if (l == 0) { plan(t, l + 1, M, pos); shared(); }
         else {
-            routes(t, l, M, xn); share_f.give(t, T, (TOPK + 1) * (EH / G)); pool.barrier();
+            tape.here(mk.route); routes(t, l, M, xn); share_f.give(t, T, TOPK * (EH / G)); pool.barrier();
             if (M == 1) {
                 int id[TOPK]; float w[TOPK]; const int n = choose(route, L.bias, id, w), per = EH / G; if (t == 0) used_experts += n;
-                for (int i0, i1; take(share_f, t, 2, i0, i1);) for (int i = i0; i < i1; i++) { const int e = i / per; if (e >= n && e < TOPK) continue; slice(e == TOPK ? L.shared : L.experts[id[e]], i % per, px, e == TOPK ? nullptr : &w[e], 1, py); }
+                const uint32_t first = tape.tail; if (!tape.off) for (int i = TOPK * per * t / T, z = TOPK * per * (t + 1) / T; i < z;) { const int e = i / per, j = std::min(z, (e + 1) * per); if (e < n) { const Mlp & E = L.experts[id[e]]; tape.push(E.slices + E.slice * (i % per), E.slice * (j - i)); } i = j; }
+                plan(t, l + 1, M, pos); shared(); tape.here(first);
+                for (int i0, i1; take(share_f, t, 2, i0, i1);) for (int i = i0; i < i1; i++) { const int e = i / per; if (e >= n) continue; slice(L.experts[id[e]], i % per, px, &w[e], 1, py); }
             } else {
+                struct Choice { int n, id[TOPK]; float w[TOPK]; }; static Choice chosen[MAX_BATCH]; for (int m = M * t / T; m < M * (t + 1) / T; m++) chosen[m].n = choose(route + (size_t) m * EXPERTS, L.bias, chosen[m].id, chosen[m].w);
+                pool.barrier();
                 if (t == 0) {
-                    std::vector<std::vector<int>> lst(EXPERTS); std::vector<std::vector<float>> ws(EXPERTS); for (int m = 0; m < M; m++) { int id[TOPK]; float w[TOPK]; const int n = choose(route + (size_t) m * EXPERTS, L.bias, id, w); for (int i = 0; i < n; i++) { lst[id[i]].push_back(m); ws[id[i]].push_back(w[i]); } }
-                    tok_lists.clear(); w_lists.clear(); tasks.clear(); tok_lists.reserve(M * TOPK); w_lists.reserve(M * TOPK);
-                    for (int e = 0; e < EXPERTS; e++) if (!lst[e].empty()) { tasks.push_back({e, (int) lst[e].size(), tok_lists.data() + tok_lists.size(), w_lists.data() + w_lists.size()}); tok_lists.insert(tok_lists.end(), lst[e].begin(), lst[e].end()); w_lists.insert(w_lists.end(), ws[e].begin(), ws[e].end()); }
-                    next = 0;
+                    int count[EXPERTS] = {}, at[EXPERTS]; for (int m = 0; m < M; m++) for (int i = 0; i < chosen[m].n; i++) count[chosen[m].id[i]]++;
+                    tok_lists.resize(MAX_BATCH * TOPK); w_lists.resize(MAX_BATCH * TOPK); tasks.clear(); for (int e = 0, s = 0; e < EXPERTS; e++) { at[e] = s; if (count[e]) tasks.push_back({e, count[e], tok_lists.data() + s, w_lists.data() + s}); s += count[e]; }
+                    for (int m = 0; m < M; m++) for (int i = 0; i < chosen[m].n; i++) { const int k = at[chosen[m].id[i]]++; tok_lists[k] = m; w_lists[k] = chosen[m].w[i]; }
+                    for (int k = 0; k < T; k++) share_f.give(k, T, tasks.size() * (EH / G / 2));
                 }
-                pool.barrier(); const int per = EH / G, step = 4, chunks = per / step, total = (tasks.size() + 1) * chunks;
-                for (int i; (i = next.fetch_add(1)) < total;) { const int k = i / chunks; const int s0 = (i % chunks) * step;
-                    if (k == (int) tasks.size()) { for (int s = s0; s < s0 + step; s++) slice(L.shared, s, px, nullptr, M, py); continue; }
+                pool.barrier(); const int per = EH / G, step = 2, chunks = per / step, total = tasks.size() * chunks;
+                const uint32_t first = tape.tail; if (!tape.off) for (int i = total * t / T, z = total * (t + 1) / T; i < z;) { const int k = i / chunks, j = std::min(z, (k + 1) * chunks); const Mlp & E = L.experts[tasks[k].e]; tape.push(E.slices + E.slice * (i % chunks * step), E.slice * (j - i) * step); i = j; }
+                plan(t, l + 1, M, pos); shared(); tape.here(first);
+                for (int i, i1; take(share_f, t, 1, i, i1);) { const int k = i / chunks; const int s0 = (i % chunks) * step;
                     const Task & q = tasks[k]; const XQ<D> * qx[MAX_BATCH]; float * qy[MAX_BATCH]; for (int j = 0; j < q.n; j++) { qx[j] = px[q.tok[j]]; qy[j] = py[q.tok[j]]; } for (int s = s0; s < s0 + step; s++) slice(L.experts[q.e], s, qx, q.w, q.n, qy); }
             }
         }
@@ -296,13 +342,13 @@ struct Engine {
     void forward(const int32_t * tok, int M, int pos) {
         for (int m = 0; m < M; m++) { const uint16_t * e = embed.data() + (size_t) tok[m] * D; for (int i = 0; i < D; i += 16) _mm512_store_ps(x + (size_t) m * D + i, _mm512_castsi512_ps(_mm512_slli_epi32(_mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *) (e + i))), 16))); }
         for (int t = 0; t < T; t++) share_q.give(t, T, 2 * HEADS);
-        pool.run([&](int t) { auto now = [] { timespec s; clock_gettime(CLOCK_MONOTONIC, &s); return s.tv_sec + 1e-9 * s.tv_nsec; }; double c = now();
-            for (int l = 0; l < n_layers; l++) { attention(t, l, M, pos); if (t == 0) { double d = now(); timer[0] += d - c; c = d; } ffn(t, l, M); for (int k = 0; k < TAPS; k++) if (taps[k] == l) for (int m = M * t / T; m < M * (t + 1) / T; m++) memcpy(tapped + ((size_t) m * TAPS + k) * D, x + (size_t) m * D, D * 4); if (t == 0) { double d = now(); timer[1] += d - c; c = d; } } });
+        pool.run([&](int t) { auto now = [] { timespec s; clock_gettime(CLOCK_MONOTONIC, &s); return s.tv_sec + 1e-9 * s.tv_nsec; }; double c = now(); tape.clear(); plan(t, 0, M, pos);
+            for (int l = 0; l < n_layers; l++) { attention(t, l, M, pos); if (t == 0) { double d = now(); timer[0] += d - c; c = d; } ffn(t, l, M, pos); for (int k = 0; k < TAPS; k++) if (taps[k] == l) for (int m = M * t / T; m < M * (t + 1) / T; m++) memcpy(tapped + ((size_t) m * TAPS + k) * D, x + (size_t) m * D, D * 4); if (t == 0) { double d = now(); timer[1] += d - c; c = d; } } });
         for (int m = 0; m < M; m++) norm(x + (size_t) m * D, final_norm, hidden + (size_t) m * D);
     }
-    static float dot_bf16(const uint16_t * r, const float * v) {
+    static float dot_bf16(const uint16_t * r, const float * v, const uint16_t * later = nullptr) {   // later: a row that is needed soon, fetched line by line on the way
         __m512 a = _mm512_setzero_ps(), b = a, c = a, d = a; auto up = [&](int i) { return _mm512_castsi512_ps(_mm512_slli_epi32(_mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *) (r + i))), 16)); };
-        for (int i = 0; i < D; i += 64) { a = _mm512_fmadd_ps(up(i), _mm512_loadu_ps(v + i), a); b = _mm512_fmadd_ps(up(i + 16), _mm512_loadu_ps(v + i + 16), b); c = _mm512_fmadd_ps(up(i + 32), _mm512_loadu_ps(v + i + 32), c); d = _mm512_fmadd_ps(up(i + 48), _mm512_loadu_ps(v + i + 48), d); }
+        for (int i = 0; i < D; i += 64) { if (later) { _mm_prefetch((const char *) (later + i), _MM_HINT_T0); _mm_prefetch((const char *) (later + i + 32), _MM_HINT_T0); } a = _mm512_fmadd_ps(up(i), _mm512_loadu_ps(v + i), a); b = _mm512_fmadd_ps(up(i + 16), _mm512_loadu_ps(v + i + 16), b); c = _mm512_fmadd_ps(up(i + 32), _mm512_loadu_ps(v + i + 32), c); d = _mm512_fmadd_ps(up(i + 48), _mm512_loadu_ps(v + i + 48), d); }
         return _mm512_reduce_add_ps(_mm512_add_ps(_mm512_add_ps(a, b), _mm512_add_ps(c, d)));
     }
     // Rough scores of all words for M states (one pass over the rough matrix), exact ones for every word within `margin` of the
@@ -310,7 +356,7 @@ struct Engine {
     std::vector<std::vector<int>> picked; std::vector<std::vector<int>> hist; float margin = 40; long exact_done = 0;
     XQ<D> * tq = nullptr; float * turned = nullptr;
     void turn(int t, const float * h, int M, float * shift) {   // rotated and quantized states, and the usual size of what the rough score misses
-        const int r = rough.dims; for (int i = r * t / T; i < r * (t + 1) / T; i++) for (int m = 0; m < M; m++) turned[(size_t) m * D + i] = dot_bf16(rough.turn + (size_t) i * D, h + (size_t) m * D);
+        const int r = rough.dims; for (int i = r * t / T; i < r * (t + 1) / T; i++, tape.tick(D * 2 / 64)) for (int m = 0; m < M; m++) turned[(size_t) m * D + i] = dot_bf16(rough.turn + (size_t) i * D, h + (size_t) m * D);
         pool.barrier();
         for (int m = M * t / T; m < M * (t + 1) / T; m++) { const float * u = turned + (size_t) m * D, * v = h + (size_t) m * D;
             for (int g = 0; g < r / G; g++) quantize_group(u + g * G, 1, tq[m].q + g * G, tq[m].scale[g], tq[m].off[g]);
@@ -328,13 +374,33 @@ struct Engine {
             p += (size_t) 64 * k.bits * (k.to - k.from);
         }
     }
+    // The same for S strips that lie `step` bytes apart
+    template <int M, int S> void rough_strips(const uint8_t * blk, size_t step, const XQ<D> * const * px, __m512 (* acc)[M]) const {
+        const uint8_t * p = blk + (rough.dims / G * 16 + 63) / 64 * 64; memset(acc, 0, S * sizeof *acc);
+        for (auto & k : rough.seg) {
+            #define F(b) strips_part<b, M, S>(blk, p, step, k.from, k.to, k.lut, px, acc)
+            BY_BITS(k.bits, F)
+            #undef F
+            p += (size_t) 64 * k.bits * (k.to - k.from);
+        }
+    }
+    template <int M> void rough_all(int a, int b, const XQ<D> * const * px, const float * shift, float * out, __m512 * mx) const {   // strips a..b-1 in 4 stretches at the same time
+        const int part = (b - a) / 4; const __m512 bs = _mm512_set1_ps(rough.base); __m512 acc[4][M];
+        for (int i = 0; i < part; i++) { rough_strips<M, 4>(rough.data + rough.block * (a + i), rough.block * part, px, acc);
+            for (int k = 0; k < 4; k++) for (int m = 0; m < M; m++) { const __m512 v = _mm512_fmadd_ps(acc[k][m], bs, _mm512_set1_ps(shift[m])); mx[m] = _mm512_max_ps(mx[m], v); _mm512_storeu_ps(out + (size_t) m * VOCAB + (a + i + k * part) * 16, v); } }
+        for (int s = a + 4 * part; s < b; s++) { rough_strip(s, px, M, acc[0]); for (int m = 0; m < M; m++) { const __m512 v = _mm512_fmadd_ps(acc[0][m], bs, _mm512_set1_ps(shift[m])); mx[m] = _mm512_max_ps(mx[m], v); _mm512_storeu_ps(out + (size_t) m * VOCAB + s * 16, v); } }
+    }
     void two_step_logits(const float * h, int M, float * out) {
         constexpr int BINS = 2048; const int n = VOCAB / 16; picked.resize(T * M); hist.resize(T * M); float shift[MAX_BATCH], low[MAX_BATCH]; std::vector<float> top(T * M, -INFINITY); const float step = margin / BINS;
         if (!tq) { tq = (XQ<D> *) big_alloc(MAX_BATCH * sizeof(XQ<D>)); turned = (float *) big_alloc((size_t) MAX_BATCH * D * 4); }
         pool.run([&](int t) {
-            turn(t, h, M, shift);
+            tape.here(out_mark[t].turn); turn(t, h, M, shift); tape.here(out_mark[t].words);
             const int a = n * t / T, b = n * (t + 1) / T; __m512 mx[MAX_BATCH], acc[MAX_BATCH]; const XQ<D> * px[MAX_BATCH]; for (int m = 0; m < M; m++) { mx[m] = _mm512_set1_ps(-INFINITY); px[m] = &tq[m]; } const __m512 bs = _mm512_set1_ps(rough.base);
-            for (int s = a; s < b; s++) { rough_strip(s, px, M, acc); for (int m = 0; m < M; m++) { const __m512 v = _mm512_fmadd_ps(acc[m], bs, _mm512_set1_ps(shift[m])); mx[m] = _mm512_max_ps(mx[m], v); _mm512_storeu_ps(out + (size_t) m * VOCAB + s * 16, v); } }
+            if (M <= 8) {
+                #define F(m) rough_all<m>(a, b, px, shift, out, mx)
+                BY_INPUTS(M, F)
+                #undef F
+            } else for (int s = a; s < b; s++) { rough_strip(s, px, M, acc); for (int m = 0; m < M; m++) { const __m512 v = _mm512_fmadd_ps(acc[m], bs, _mm512_set1_ps(shift[m])); mx[m] = _mm512_max_ps(mx[m], v); _mm512_storeu_ps(out + (size_t) m * VOCAB + s * 16, v); } }
             for (int m = 0; m < M; m++) top[m * T + t] = _mm512_reduce_max_ps(mx[m]);
             pool.barrier();
             if (t == 0) for (int m = 0; m < M; m++) low[m] = *std::max_element(top.begin() + m * T, top.begin() + (m + 1) * T) - margin;
@@ -345,10 +411,16 @@ struct Engine {
             for (int m = 0; m < M; m++) {
                 int cut = BINS, sum = 0; while (cut >= 0) { int c = 0; for (int k = 0; k < T; k++) c += hist[m * T + k][cut]; if (sum + c > exact_words) break; sum += c; cut--; }
                 if (t == 0) exact_done += sum;
-                float * o = out + (size_t) m * VOCAB; const float * hm = h + (size_t) m * D; const __m512 lim = _mm512_set1_ps(low[m] + (cut + 1) * step); auto & pk = picked[m * T + t]; pk.resize((b - a) * 16 + 16); int c = 0;
+                float * o = out + (size_t) m * VOCAB; const __m512 lim = _mm512_set1_ps(low[m] + (cut + 1) * step); auto & pk = picked[m * T + t]; pk.resize((b - a) * 16 + 16); int c = 0;
                 for (int i = a * 16; i < b * 16; i += 16) { const __mmask16 k = _mm512_cmp_ps_mask(_mm512_loadu_ps(o + i), lim, _CMP_GE_OQ); if (k) { _mm512_storeu_si512(pk.data() + c, _mm512_maskz_compress_epi32(k, _mm512_add_epi32(_mm512_set1_epi32(i), _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)))); c += _mm_popcnt_u32(k); } }
-                float mean = 0; for (int i = 0; i < D; i++) mean += rough.centre[i] * hm[i];
-                for (int i = 0; i < c; i++) { if (i + 3 < c) for (int q = 0; q < 4096; q += 512) _mm_prefetch((const char *) (exact + (size_t) pk[i + 3] * D) + q, _MM_HINT_T0); o[pk[i]] = dot_bf16(exact + (size_t) pk[i] * D, hm) - mean; }
+                pk.resize(c);
+            }
+            pool.barrier();   // the likely words crowd together at the low numbers, so they are shared out again
+            for (int m = 0; m < M; m++) {
+                const float * hm = h + (size_t) m * D; float * o = out + (size_t) m * VOCAB; float mean = 0; for (int i = 0; i < D; i++) mean += rough.centre[i] * hm[i];
+                size_t all = 0; for (int k = 0; k < T; k++) all += picked[m * T + k].size(); size_t i0 = all * t / T, left = all * (t + 1) / T - i0; int k = 0; while (k < T && i0 >= picked[m * T + k].size()) i0 -= picked[m * T + k++].size();
+                for (; left; k++, i0 = 0) { const auto & pk = picked[m * T + k]; const size_t to = std::min(pk.size(), i0 + left); left -= to - i0;
+                    for (size_t i = i0; i < to; i++) { const auto row = [&](size_t k) { return exact + (size_t) pk[std::min(k, to - 1)] * D; }; if (i == i0) for (int k = 0; k < 3; k++) for (int q = 0; q < D; q += 32) _mm_prefetch((const char *) (row(i + k) + q), _MM_HINT_T0); o[pk[i]] = dot_bf16(row(i), hm, row(i + 3)) - mean; } }
             }
         });
     }

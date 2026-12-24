@@ -14,7 +14,8 @@ import time
 import urllib.request
 
 ROW = re.compile(r"^prompt (\d+): read (\d+) at (\d+) tokens/s; (\d+) new: ([\d.]+) tokens/s one by one, ([\d.]+) with guesses", re.M)
-LLAMA = "-m {GGUF} -t 4 -c 8192 -np 1 --jinja --cache-ram 0 --no-webui --port 8190"
+os.environ.setdefault("CONTEXT", "8192")   # both engines
+LLAMA = "-m {GGUF} -t 4 -c {CONTEXT} -np 1 --jinja --cache-ram 0 --no-webui --port 8190"
 GUESS = (" -md {GGUF_DRAFT} --spec-type ngram-simple,draft-dspark --spec-ngram-simple-size-n 6 --spec-ngram-simple-size-m 10"
          " --spec-draft-n-max 7 --spec-draft-p-min 0.45")
 PROGRAMS = {

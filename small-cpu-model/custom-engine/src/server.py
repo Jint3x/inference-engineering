@@ -62,18 +62,26 @@ class Engine:
                     self.process.stdout.read(32)
 
 
+def plain_s(tokenizer):
+    """The tokenizer file as text, without <s> and </s> as special tokens. In a chat they are only characters, such as an
+    HTML tag. As special tokens the model can't read or copy them. The start token is added in Chat.prompt."""
+    tokenizer["added_tokens"] = [token for token in tokenizer["added_tokens"] if token["content"] not in ("<s>", "</s>")]
+    tokenizer["post_processor"] = None
+    return json.dumps(tokenizer)
+
+
 class Chat:
     """Messages to tokens and back."""
 
     def __init__(self, folder):
         folder = pathlib.Path(folder)
-        tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
+        tokenizer = Tokenizer.from_str(plain_s(json.loads((folder / "tokenizer.json").read_text(encoding="utf-8"))))
         self.tokenizer = tokenizer.compile() if hasattr(tokenizer, "compile") else tokenizer
         env = jinja2.Environment(trim_blocks=True, lstrip_blocks=True, extensions=["jinja2.ext.loopcontrols"])
         env.filters["tojson"] = lambda x, ensure_ascii=False, **_: json.dumps(x, ensure_ascii=ensure_ascii)
         env.globals["raise_exception"] = self._fail
         self.template = env.from_string((folder / "chat_template.jinja").read_text())
-        self.stop = [1, 130073]
+        self.stop = [130073]   # <|im_end|>
 
     @staticmethod
     def _fail(message):

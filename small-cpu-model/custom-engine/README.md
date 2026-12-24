@@ -5,27 +5,33 @@ An inference engine and a quantizer written from scratch for one model and one k
 
 Goal: 50 tokens per second without losing more quality than the official 4-bit file, or a measurement of the ceiling.
 
-## Results so far
+## Results
 
 Speeds in tokens per second, greedy. The memory of these containers swings between 22 and 65 GB/s by the minute, because
-other machines share the host. So programs always take turns, and good and slow hours are listed apart.
+other machines share the host. So the programs take turns, and every number is the mean of two rounds
+(`results/versus-final.jsonl`). This was a slow evening.
 
-| Writing | One word at a time | With guesses |
-|---|---|---|
-| This engine, good hours | 40 to 42 | code 58 to 67, thinking 56, file edit 53, chat 31, story 28 |
-| This engine, a slow evening, five short requests | 22 to 28 | 25 to 56 |
-| llama.cpp tuned (`../llama-cpp-speed/`), same evening | 14 to 18 | 16 to 51 |
-| llama.cpp unmodified, same evening | 10 to 12 | |
+| Short requests | code | thinking | chat | story | file edit |
+|---|---|---|---|---|---|
+| **This engine, with guesses** | 43 | 32 | 24 | 20 | 43 |
+| This engine, one word at a time | 26 | 21 | 18 | 18 | 20 |
+| llama.cpp tuned (`../llama-cpp-speed/`), with guesses | 30 | 28 | 20 | 16 | 30 |
+| llama.cpp tuned, one word at a time * | 17 | 17 | 16 | 16 | 16 |
+| llama.cpp unmodified, one word at a time * | 10 | 10 | 9 | 10 | 9 |
 
-| Agent conversations of 2,495 to 7,341 tokens, one round, the same evening | Writes | Reads the prompt |
-|---|---|---|
-| This engine | 34.8, 27.0, 27.2, 31.0 | 164 to 224 |
-| llama.cpp tuned, with guesses | 24.0, 17.4, 29.4, 21.1 | 112 to 132 |
+| Agent conversations, tokens in the prompt | 2,495 | 4,603 | 5,394 | 7,341 | 12,735 | 15,230 |
+|---|---|---|---|---|---|---|
+| **This engine writes** | 33 | 28 | 28 | 32 | 21 | 26 |
+| llama.cpp tuned writes | 28 | 19 | 18 | 14 | 15 | 19 |
+| **This engine reads the prompt** | 206 | 201 | 180 | 194 | 193 | 178 |
+| llama.cpp tuned reads the prompt | 148 | 122 | 116 | 106 | 89 | 83 |
 
-These two comparisons were made before the last changes to guessing. In one run after them, on a slow machine (25 one word
-at a time): code 45, thinking 35, chat 24, story 25, file edit 43.
+\* From another comparison earlier that evening (`results/versus-night.jsonl`). The two longest prompts are two conversations put
+together. After these runs, reading short new texts became about 20 % faster, and the server learned to keep several conversations.
 
-**So 50 is reached for code, thinking and file edits in good hours, and not for free text or in slow hours.**
+In good hours of the same day an earlier version wrote 40 to 42 tokens per second one word at a time, and with guesses 58 to 67 on code, 56 on
+thinking, 53 on a file edit, 31 in a chat and 28 in a story. **So 50 is reached for code, thinking and file edits in good
+hours, and not for free text or in slow hours.**
 
 Quality is the KL divergence to the original BF16 model, lower is better:
 
@@ -52,24 +58,33 @@ fewer bytes, which costs quality, and more than one word per pass, which is what
 ## How it works
 
 - **Weights** (`qformat.h`, `kernels.h`): strips of 16 rows with 4-bit codes, and one 8-bit scale for 32 columns of a row. A code picks one of
-  16 fitted levels. Layer 27 uses trellis codes instead: a weight's value depends on its own bits and on the first bits of
+  16 fitted levels. Loading the model puts two strips together and orders the codes so that unpacking 128 weights takes 3 instructions. Layer 27 uses trellis codes instead: a weight's value depends on its own bits and on the first bits of
   the next weights in the row, 6 bits together. On real matrices that makes the output error 12 % smaller at 4 bits.
 - **Quantizer** (`first-quantizer/`, `src/prep.cpp`): GPTQ, layer by layer, with several scales tried per row and group.
   `convert_v1.cpp` turns the first file format into the current one.
 - **Output layer in two steps** (`head.cpp`): a 46 MB sketch of the 535 MB output layer scores all 130,560 words, then the
-  exact original rows score the best few thousand. It costs 0.002 KL and saves 100 MB of reading per token.
+  exact original rows score the words within 10 of the best one, at most 4,096. It saves 100 MB of reading per token. The best word was the
+  right one in all of 6,000 places. The quality numbers above use a margin of 14, which costs 0.002 KL.
 - **Guesses** (`draft.h`, `lookup.h`, `generate.h`): OpenBMB's drafter
   [MiniCPM5-15B-A2.5B-DSpark](https://huggingface.co/openbmb/MiniCPM5-15B-A2.5B-DSpark) guesses up to 7 words in one pass of 5
   small layers and says how sure it is of each. The engine checks as many as give the most words per second, by the measured
   time of a pass. If the last 4 tokens stood somewhere before, the text after that place is copied as a guess, up to 24
-  tokens. Two words in one pass need 27 different experts per layer and not 32, eight need 63 and not 128, so checking is cheaper than writing.
+  tokens. Its own confidence is too high, so the engine corrects it with the share of the best word among the drafter's
+  candidates (three fitted weights). That made answers with guesses 7 to 13 % faster. Two words in one pass need 27 different experts per layer and not 32, eight need 63 and not 128, so checking is cheaper than writing.
 - **Earlier text** (`attend.h`): keys and values in BF16 for the matrix unit (AMX), several words at once. After 7,000 tokens,
-  a pass with 5 words went from 182 to 122 ms. Without AMX it falls back to 8-bit keys and values with VNNI.
-- **Prompt reading** (`reader.h`): 1,024 tokens at a time, with weights unpacked to BF16 tiles for AMX. The last layer only
-  stores keys and values, except for the last token.
+  a pass with 5 words went from 182 to 122 ms. The next keys and the values are fetched line by line next to the
+  work, because the CPU's own prefetching stops at every 4 KB. Without AMX it falls back to 8-bit keys and values with VNNI.
+- **Fetch list** (`tape.h`): every core knows which weights it reads next, across blocks, layers and barriers. One cursor asks for
+  them ahead of the work, also while the core only computes or waits. It changes no result. One word per pass got 2 to 5 % faster on
+  one container and 15 to 20 % on another.
+- **Prompt reading** (`reader.h`): 1,024 tokens at a time, with weights unpacked to BF16 tiles for AMX. A tile row holds 32 weights
+  with one scale, so a table of 256 scales times 16 levels gives them finished, without arithmetic. That matters most for
+  short new texts such as tool results: 110 tokens take about 670 ms, before 830. The last layer only stores keys and values, except for the last token.
 - **Threads** spin at barriers and help slower ones, because the cores of a shared host are not equally fast.
 - **Server** (`server.py` and `serve`): OpenAI-compatible, with streaming, thinking and tool calls. It keeps the common
-  beginning of a prompt. MiniCPM5 writes list arguments the Python way, `['a', 'b']`. They arrive as proper JSON.
+  beginning of a prompt, and keeps the keys and values of other conversations in memory (`PARK_MB`, 34 MB per 1,000 tokens).
+  Two agents taking turns with 4,500 tokens each wait 0.5 s for an answer and not 20 s. `<s>` and `</s>` in a text are read and written as plain characters. As special tokens, which is
+  what the tokenizer makes of them, the model can't copy an HTML tag such as `<s>`. MiniCPM5 writes list arguments the Python way, `['a', 'b']`. They arrive as proper JSON.
 
 ## Running it
 
@@ -96,8 +111,14 @@ The weights are not in this repository. `first-quantizer/` and `src/` make them 
 - **All weights in 3 bits**: KL 0.14.
 - **Leaving out experts with little weight**: costs quality.
 - **A 3-bit drafter**: 4.6 instead of 5.5 words per pass on code, so it stays at 4 bits.
-- **Reading 2 or 4 places at once, other prefetch hints and distances**: nothing on this machine. Another container with
-  slower memory did gain 3 to 9 %.
+- **A drafter with one scale per row and per column**, made for the matrix unit. Its pass is faster, but its guesses are a bit worse. On 40
+  requests that was 2 % slower here (`results/light-drafter.txt`), and 3 to 6 % faster on a container with faster memory.
+- **Reading 4 places in memory at once**: 4 to 6 % faster for one word per pass and 3 to 6 % slower from 3 words on. The fetch
+  list does better, so it is only used without it.
+- **Keys and values in 8 bits**: 2 to 4 % faster passes after 14,000 tokens. The loss is too small to see in one test, because any
+  tiny change moves the KL by up to 0.001. With rounding 4 times as coarse it is clear, and scaled back by the square it
+  is about 0.001 for one scale per position and 0.0005 for one per 32 numbers. Most of it comes from the keys. Keys more exact than BF16 don't help either.
+- **The matrix unit for the dense matrices**: the scale of every 32 columns sends each product back to floats, which eats the gain.
 - **A sum in floating point across threads** made prompt reading give slightly different answers from run to run, because
   the order changes. Expert results are now added as whole numbers.
 
@@ -108,7 +129,7 @@ The weights are not in this repository. `first-quantizer/` and `src/` make them 
 | `src/` | the engine, the server, the current quantizer and the tests of speed and quality |
 | `first-quantizer/` | the quantizer of layers 0 to 26, and the converter to the current format |
 | `experiments/` | small programs behind single findings |
-| `results/versus-*.jsonl` | this engine and llama.cpp in turns, one line per answer |
+| `results/versus-*.jsonl` | this engine and llama.cpp in turns, one line per answer (`final` is the one above) |
 | `results/quantize.log` | error of every matrix at 3 and 4 bits, and the loss of the whole model |
 | `results/groups.txt`, `floor.txt` | loss when a group of layers goes to 3 bits, and the noise of any tiny change |
 
