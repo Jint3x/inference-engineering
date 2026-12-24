@@ -89,6 +89,9 @@ One MiniCPM5 token reads 1.25 to 1.5 GB of weights, and the container reads 50 t
 - our own engine with smaller weights reaches 40 to 42 in good hours and 22 to 28 in slow ones. Its quality loss on literature
   (KL 0.0405) is no worse than the official Q4_K_M's (0.0441).
 
+In turns on a slow evening, both with drafting, our engine wrote short code at 43 tokens/s and tuned llama.cpp at 30. In agent
+conversations of 2,500 to 15,200 tokens it was 21 to 33 against 14 to 28, and prompts were read at 178 to 206 against 83 to 148.
+
 On Kaggle's Broadwell machine the same limit holds LFM3 at about 23.5 tokens/s. **Confirmed.** More:
 [AVX-512 kernels][avx512], [other engines][other], [our own engine][engine].
 
@@ -122,4 +125,4 @@ fixed in the script.
 [avx512]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/avx512-kernels/README.md
 [other]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/other-engines/README.md
 [lspeed]: https://github.com/Jint3x/inference-engineering/blob/dd503e0/small-cpu-model/llama-cpp-speed/README.md
-[engine]: https://github.com/Jint3x/inference-engineering/blob/9037595/small-cpu-model/custom-engine/README.md
+[engine]: https://github.com/Jint3x/inference-engineering/blob/12ed295/small-cpu-model/custom-engine/README.md

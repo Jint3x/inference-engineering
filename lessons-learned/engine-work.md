@@ -1,7 +1,8 @@
 # Changing an engine or writing one
 
 From the work on MiniCPM5-15B-A2.5B in our containers since 2026-12-23: the [llama.cpp patch][lspeed],
-[our own engine][engine], [40 published techniques][lib] tried on that engine, and [a search for a new algorithm][search].
+[our own engine][engine], [40 published techniques][lib] tried on that engine, and two searches for a new algorithm, one around
+[the weights][search] and one around [guessing][guess].
 Newer notes are in project storage under `small-cpu-model/own-speedups/` and `custom-engine/`.
 
 ## Include an identical variant in every comparison
@@ -16,6 +17,8 @@ techniques stayed within that range, so they count as no gain.
   that looked like 6% over 11 rounds was 0% this way.
 - **Do:** measure again against the newest version before handing a change over. Two gains measured at 19:30 were gone at 22:30, because
   another change had already taken them.
+- **Do:** test on the machine it will run on. The same lighter drafter was 3 to 6% faster on one container and 2% slower over 40
+  requests on another, where memory was slower. It was not taken in.
 - **Do:** don't compile anything during a measurement. Speed fell to a fifth.
 - **Confirmed.** More: [40 techniques][lib].
 
@@ -44,7 +47,7 @@ Several harmless things change the last digits, and MiniCPM5 then picks other ex
 
 | Cause | What helped |
 |---|---|
-| threads add numbers in a changing order | adding whole numbers, which costs about 1% speed, or comparing with the spread of two unchanged runs (KL 0.02 to 0.19) |
+| threads add numbers in a changing order | adding whole numbers, which costs about 1% speed, or comparing with the spread of two unchanged runs (KL 0.02 to 0.19). Every path must do it: with AMX a second path still differed, so our engine left it out |
 | one token and several tokens at once take different code paths | the same order of additions everywhere. Drafting then never changes an answer |
 | a different cached beginning cuts the prompt elsewhere | compare answers from freshly started servers |
 
@@ -105,6 +108,7 @@ Tried on MiniCPM5 in our engine, with the KL to the original as the loss:
 | keys and values in 8 bits | 2 to 4% faster at 14,000 tokens, for a loss of about 0.001. Not taken |
 
 - ik_llama.cpp's rule of leaving out up to 5% of the expert weight cost less there (0.0016), see [other engines][other].
+- **Packing the 4-bit weights without loss saves 4.5% at most**, because the codes already hold 3.9 bits of information.
 - **Do:** test with the damage carried on through a longer text. Tests of single words looked harmless.
 - **Measured** on one or two texts each. More: [search for a new algorithm][search], [40 techniques][lib].
 
@@ -118,8 +122,10 @@ in the same month. Carrying rounding errors through attention weights, for examp
 
 ## Server habits that agents notice
 
-- **Keep more than one conversation in memory.** A server that remembers only the last one makes two agents that take turns wait 9 to 13
-  seconds per request. Parking the other conversation cuts that to 1.6 seconds, for about 20 MB per 1,000 tokens.
+- **Keep more than one conversation in memory.** A server that remembers only the last one makes two agents that take turns wait 9 to 20
+  seconds per request. Parking the other conversation cuts that to 1.6 seconds, and to 0.5 with AMX, for 20 to 36 MB per 1,000 tokens.
+- **Read `<s>` and `</s>` in a text as plain characters.** The tokenizer turns them into special tokens, and then the model can't copy
+  an HTML tag such as `<s>`.
 - **Several conversations in one pass replace drafting.** Four requests together gave 40 to 41 tokens/s, one after another with drafting
   32 to 35, and both at once only 37 to 38.
 - **Confirmed** for our engine. More: [40 techniques][lib].
@@ -134,12 +140,16 @@ in the same month. Carrying rounding errors through attention weights, for examp
   from 47 to 15 ms per draft.
 - **A better estimate of how sure the drafter is pays off.** Combining its own confidence with how far its best word leads the other
   candidates gave 7.5% more speed in four rounds on requests that were not used for tuning.
-- **What is left to gain is small.** Knowing in advance which guesses are right would add about as much as a drafter that costs
-  nothing. More signals, using left-over guesses, and trees of guesses brought nothing in replays.
+- **Let the drafter look back over the newest part only.** In agent conversations of 4,000 to 16,000 tokens it guessed better with the
+  newest 6,144 tokens (2.56 right in a row) than with everything (2.33), and answers came 6 to 10% faster. **Measured** on 6
+  conversations, half of them also used for tuning.
+- **Rounding with GPTQ can fit its sample too closely.** With 8,192 columns and little sample text, the usual damping gave an error of 0.0024
+  on the sample and 0.0113 on new text. Damping of 0.4 to 2 gave 0.0080. Always check on text that wasn't used.
+- **What is left to gain is small.** Knowing in advance which guesses are right would add 12 to 16%. More signals, using left-over guesses, and trees of guesses brought nothing in replays.
 - **Long copies are rare in agent work.** In the 25 office runs only 21% of the 82,498 written words stood in copies of earlier text,
   and 4% in long ones.
 - **A rule that switches drafting off must be patient.** One bad guess or one slow moment had switched it off for too long.
-- **Confirmed.** More: [llama.cpp patch][lspeed].
+- The rest is **confirmed**. More: [llama.cpp patch][lspeed], [search around guessing][guess].
 
 ## Traps that cost time
 
@@ -158,7 +168,8 @@ in the same month. Carrying rounding errors through attention weights, for examp
 - **Confirmed.** More: [our own engine][engine].
 
 [lspeed]: https://github.com/Jint3x/inference-engineering/blob/dd503e0/small-cpu-model/llama-cpp-speed/README.md
-[engine]: https://github.com/Jint3x/inference-engineering/blob/9037595/small-cpu-model/custom-engine/README.md
+[engine]: https://github.com/Jint3x/inference-engineering/blob/12ed295/small-cpu-model/custom-engine/README.md
 [other]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/other-engines/README.md
-[lib]: https://github.com/Jint3x/inference-engineering/blob/eebc374/small-cpu-model/library-techniques/README.md
-[search]: https://github.com/Jint3x/inference-engineering/blob/5fd4e1e/small-cpu-model/new-algorithm-search-weights/README.md
+[lib]: https://github.com/Jint3x/inference-engineering/blob/4794d9e/small-cpu-model/library-techniques/README.md
+[search]: https://github.com/Jint3x/inference-engineering/blob/1047ab9/small-cpu-model/new-algorithm-search-weights/README.md
+[guess]: https://github.com/Jint3x/inference-engineering/blob/0f15cd0/small-cpu-model/new-algorithm-search-guessing/README.md
