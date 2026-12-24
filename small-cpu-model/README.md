@@ -65,3 +65,5 @@ MiniCPM5 was chosen on 2026-12-23 for further work, and CPU experiments moved fr
   direct reads, and what it would cost to keep only half of the experts in memory
 - `new-algorithm-search-format/`: search for a new storage format that streams faster from RAM and SSD. Fifteen ideas, no clear gain on our CPUs. Five were not found in the literature
   so far in at least one form, and one of them may suit two GPUs
+- `cleaner-test/`: a second, more accurate copy that repairs what the 4-bit model remembers of the newest words, simulated on a CPU. It removes about a third of the
+  quality loss in long agent runs, but about 10 % more bytes per word should do the same

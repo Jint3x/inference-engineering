@@ -1,0 +1,15 @@
+expert weights: error of 4 bits -20.4 dB, of 6 bits -33.0 dB; 115 s
+dense down   output error: 4 bits -29.9 dB, 6 bits plain -37.9, 6 bits from the real error -42.5
+dense in     output error: 4 bits -27.2 dB, 6 bits plain -33.6, 6 bits from the real error -39.7
+expert down  output error: 4 bits -22.2 dB, 6 bits plain -32.4, 6 bits from the real error -34.8
+expert in    output error: 4 bits -26.2 dB, 6 bits plain -35.5, 6 bits from the real error -38.8
+k and v      output error: 4 bits -45.7 dB, 6 bits plain -36.9, 6 bits from the real error -56.3
+o            output error: 4 bits -33.1 dB, 6 bits plain -29.5, 6 bits from the real error -44.8
+q and gate   output error: 4 bits -38.6 dB, 6 bits plain -36.6, 6 bits from the real error -50.5
+shared down  output error: 4 bits -33.9 dB, 6 bits plain -33.5, 6 bits from the real error -46.2
+shared in    output error: 4 bits -29.8 dB, 6 bits plain -37.7, 6 bits from the real error -42.3
+e            KL 0.0000 +- 0.0000, same first word 100.0 %, loss on the real word 2.5442 (596 places)
+6            KL 0.0243 +- 0.0011, same first word 91.8 %, loss on the real word 2.5465 (596 places)
+s            KL 0.0059 +- 0.0004, same first word 97.0 %, loss on the real word 2.5453 (596 places)
+p            KL 0.0015 +- 0.0001, same first word 97.8 %, loss on the real word 2.5445 (596 places)
+4<s:16:8     KL 0.0384 +- 0.0023, same first word 91.1 %, loss on the real word 2.5653 (596 places)
