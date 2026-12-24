@@ -52,5 +52,5 @@ MiniCPM5 was chosen on 2026-12-23 for further work, and CPU experiments moved fr
   50 to 67 with guesses on code, thinking and file edits, at slightly less quality loss than the official 4-bit file
 - `library-techniques/`: 40 published techniques tried on the custom engine, how they get along with what it has, and the ten most
   interesting ones in plain language
-- `new-algorithm-search-weights/`: search for an unpublished algorithm around the weights the custom engine reads. None found in six ideas,
+- `new-algorithm-search-weights/`: search for an unpublished algorithm around the weights the custom engine reads. None found in seven ideas,
   but exact changes that make short tool results read about a third faster
