@@ -16,11 +16,12 @@ A word here is a token, a pass is one run through the model.
 |---|---|---|
 | Output layer: four strips at once, exact scores only near the best rough score | 2.9 to 1.6 ms per token | in the main version |
 | Reading four places in memory at once | 3 to 9% slower without it | in the main version, for 1 or 2 words per pass |
-| Other conversations stay in memory | two agents taking turns: 1.6 s instead of 9 to 13 s until the first word | patch 1 |
-| Attention over earlier text without AMX: several tokens together, queries side by side | 1.15 to 1.5x on long texts against the version of 18:23 UTC (2 rounds, all first changes together), nothing over the version of 22:30 | patch 2, needed for patch 3 |
-| Exact sums: the same bits in every run and for every pass size | costs about 1% | patch 3 |
+| Other conversations stay in memory | two agents taking turns: 1.6 s instead of 9 to 13 s until the first word. With AMX, at 4,500 tokens each: 0.5 s instead of about 20 s, 36 MB per 1,000 tokens | patch 1, in the main version |
+| Attention over earlier text without AMX: several tokens together, queries side by side | 1.15 to 1.5x on long texts against the version of 18:23 UTC (2 rounds, all first changes together), nothing over the version of 22:30 | patch 2, needed for patch 3, not taken in |
+| Exact sums: the same bits in every run and for every pass size | costs about 1% | patch 3, not taken in: the AMX path would still differ between runs |
 
-The patches are in `patches/`, in order, on top of the main version of 2026-12-23 22:30 UTC. None of them was tested on a processor with AMX.
+The patches are in `patches/`, in order, on top of the main version of 2026-12-23 22:30 UTC. Patch 1 was also tested with AMX, by the thread that
+owns the engine. Patches 2 and 3 were tested without AMX only.
 
 **Speed against the version of 19:30 UTC**, before any of these changes were in it (`compare.py`, median of the ratios of 3 or 4 rounds, build with the
 first gains plus exact sums):

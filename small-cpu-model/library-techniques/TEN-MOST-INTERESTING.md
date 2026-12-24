@@ -5,13 +5,13 @@ the memory speed there changes by the minute, so the versions always took turns.
 the model over its 1.25 GB of weights per word. "Guessing" is what the engine already does: a small drafter model, or a copy
 from earlier text, proposes the next words, and one pass checks several of them together.
 
-**In one line:** two of the ten are worth having (1 and 2), one depends on how you use the engine (3), and the other seven don't pay,
+**In one line:** two of the ten work well (1 and 2, and 2 is now in the engine), one depends on how you use the engine (3), and the other seven don't pay,
 because the engine already does the same job in another way, or because memory is the limit.
 
 | | technique | result | with what we have |
 |---|---|---|---|
-| 1 | Same answer every time | works, costs about 1% | helps the guessing and our tests |
-| 2 | Keep other conversations in memory | waits of 9 to 13 s become 1.6 s | adds up |
+| 1 | Same answer every time | works, costs about 1%, not in the engine | helps the guessing and our tests |
+| 2 | Keep other conversations in memory | waits of 9 to 13 s become 1.6 s, now in the engine | adds up |
 | 3 | Several conversations in one pass | 4 at once: 40 words/s, not 34 | replaces guessing |
 | 4 | Read a prompt and answer in the same pass | the answer's word is almost free | cancels with the fast prompt reader |
 | 5 | Load the next experts early | right 73.5% of the time, still 3 to 24% slower | competes for the same memory |
@@ -32,7 +32,10 @@ identical, bit for bit, whether the engine handles 1 or 24 words per pass. It co
 **With what we have.** Checking guesses used to change the answer slightly compared with writing one word at a time. Now the answer
 is the same with and without guesses. Speed comparisons also become fairer, because both versions write the same words.
 
-**Why it is interesting.** Big providers often can't promise this. A failed agent run can now be repeated exactly.
+**Why it is interesting.** Big providers often can't promise this. A failed agent run could be repeated exactly.
+
+**State.** Not taken into the main version: on processors with AMX the fast path for attention and prompts still differs between runs, so
+there it would cost 1% without giving the sameness.
 
 ## 2. Keep other conversations in memory
 **What it does.** The engine remembered only the last conversation. If a second agent asked something, the first one had to be
@@ -44,6 +47,9 @@ conversations grow from 800 to 1,250 words, the wait for the first word fell fro
 
 **With what we have.** It adds up fully with everything else, because prompt reading is the slow part of agent work. It relies on
 the existing memory of a common beginning, and extends it to several conversations.
+
+**State.** In the main version since the night to 2026-12-24. On the engine thread's processor with AMX, two agents with 4,500 words each wait
+0.5 s instead of about 20 s. It takes 36 MB per 1,000 words there.
 
 **Why it is interesting.** It is the simplest of all 20 and saves the most waiting, if you run more than one agent, or an agent
 with helpers.
