@@ -48,7 +48,7 @@ MiniCPM5 was chosen on 2026-12-23 for further work, and CPU experiments moved fr
 - `other-engines/`: MiniCPM5 on ik_llama.cpp with drafting, better attention and agent conversations, compared with OpenVINO and SGLang
 - `llama-cpp-speed/`: MiniCPM5 as fast as possible in llama.cpp on AVX-512: new kernels, attention for long conversations, and
   drafting that doesn't change answers
-- `custom-engine/`: an engine and quantizer written only for MiniCPM5 on AVX-512 and AMX: 40 to 42 tokens per second in good hours,
+- `custom-engine/`: an engine and quantizer written only for MiniCPM5 on AVX-512 and AMX: 33 to 42 tokens per second in good hours,
   50 to 67 with guesses on code, thinking and file edits, at slightly less quality loss than the official 4-bit file
 - `library-techniques/`: 40 published techniques tried on the custom engine, how they get along with what it has, and the ten most
   interesting ones in plain language
