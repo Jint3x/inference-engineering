@@ -20,7 +20,8 @@ techniques stayed within that range, so they count as no gain.
 - **Do:** measure again against the newest version before handing a change over. Two gains measured at 19:30 were gone at 22:30, because
   another change had already taken them.
 - **Do:** test on the machine it will run on. The same lighter drafter was 3 to 6% faster on one container and 2% slower over 40
-  requests on another, where memory was slower. It was not taken in.
+  requests on another, where memory was slower. Asking for 8 lines at once in the fetch list was up to 2.5% faster on one and
+  7 to 11% slower on another with the same processor model. Neither was taken in. Test such settings on two machines.
 - **Do:** read a long prompt only once: after each answer, cut the stored tokens back to the prompt and start the next setting. Tool:
   `tools/look.cpp` in project storage, `small-cpu-model/custom-engine/`.
 - **Do:** don't compile anything during a measurement. Speed fell to a fifth.
@@ -107,11 +108,24 @@ the speedups. Unmodified llama.cpp then scored the 8,999 tokens of one failed an
 - **The core is the limit, not the memory.** On two containers one core got 14 to 15.5 GB/s, because it can wait for only 30 to 40 lines of 64
   bytes at once and each takes 126 to 190 ns. Four cores add up almost fully, to 52 to 62 GB/s. Another order, several places at
   once, scattered blocks or other page sizes brought nothing or cost speed. Fewer bytes, more cores or a machine that answers
-  faster would help. Notes: project storage, `small-cpu-model/streaming/ram.md`.
+  faster would help. More: [streaming from memory][ram].
 - **Nothing useful stays in the shared cache.** It is about 200 MB and twice as fast, but one pass reads 1.25 to 3 GB and pushes
   everything out.
 - **Not explained yet:** hours in which a container reads only about 30 GB/s.
 - The rest is **confirmed**, measured in turns.
+
+## Loading a model from disk
+
+Our engine now needs about 3 seconds instead of 16 to load 9 GB, with a file that holds the weights exactly as they lie in memory and 16
+readers that fetch 4 MB pieces straight to their place. Most of the old time was copying and rearranging in one thread, not the disk.
+
+- **Several big direct reads at once** give 3.4 to 4.0 GB/s, one ordinary reader 1.1. From 128 KB per read on, the order on the disk doesn't matter.
+- **The first read after a container wakes up is very slow**, 0.04 to 0.16 GB/s, whatever the format. A speed test right then measures that.
+  **Do:** read the files once, with 64 readers of 1 MB, before timing anything.
+- **A replay through `mmap` looked 6 times too fast**, because the file cache kept the pages. Throw them out after each read.
+- **Half of the experts in memory would be enough** for agent text at about 1 ms per word, by a replay on two similar texts. Useful for a machine
+  with 8 GB or a bigger model. **Guess** until it is built in.
+- The rest is **confirmed**. The new file format wasn't in the engine's main version yet at 04:50 UTC on 2026-12-24. More: [streaming from the SSD][ssd].
 
 ## Reading fewer weights costs quality
 
@@ -211,3 +225,5 @@ turns them into the special tokens, so the model loses track, and an answer ends
 [lib]: https://github.com/Jint3x/inference-engineering/blob/4794d9e/small-cpu-model/library-techniques/README.md
 [search]: https://github.com/Jint3x/inference-engineering/blob/1047ab9/small-cpu-model/new-algorithm-search-weights/README.md
 [guess]: https://github.com/Jint3x/inference-engineering/blob/9dca414/small-cpu-model/new-algorithm-search-guessing/README.md
+[ram]: https://github.com/Jint3x/inference-engineering/blob/f1932d3/small-cpu-model/streaming-from-ram/README.md
+[ssd]: https://github.com/Jint3x/inference-engineering/blob/42a1945/small-cpu-model/streaming-from-ssd/README.md
