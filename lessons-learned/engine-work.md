@@ -121,7 +121,11 @@ readers that fetch 4 MB pieces straight to their place. Most of the old time was
 
 - **Several big direct reads at once** give 3.4 to 4.0 GB/s, one ordinary reader 1.1. From 128 KB per read on, the order on the disk doesn't matter.
 - **The first read after a container wakes up is very slow**, 0.04 to 0.16 GB/s, whatever the format. A speed test right then measures that.
-  **Do:** read the files once, with 64 readers of 1 MB, before timing anything.
+  **Do:** read the files once before timing anything, and allow 1 to 2 minutes for the first load. A test with a limit of 100 seconds died there.
+- **Files from before the sleep stay slow.** After one full read they came at 0.67 GB/s, also the fourth time, and a fresh copy of the same file at
+  3.0. **Do:** if a model is loaded again and again, write it once more after the wake-up:
+  `dd if=F of=F.new bs=4M iflag=direct oflag=direct && mv F.new F`. Don't compare loading times without knowing when a file was written.
+- **Read into 2 MB pages.** The same reads gave 0.9 to 1.2 GB/s into normal pages and 2.8 to 3.2 into huge ones (`madvise` with `MADV_HUGEPAGE`).
 - **A replay through `mmap` looked 6 times too fast**, because the file cache kept the pages. Throw them out after each read.
 - **Half of the experts in memory would be enough** for agent text at about 1 ms per word, by a replay on two similar texts. Useful for a machine
   with 8 GB or a bigger model. **Guess** until it is built in.
