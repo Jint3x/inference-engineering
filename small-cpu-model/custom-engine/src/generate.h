@@ -6,10 +6,10 @@
 #include <memory>
 
 struct Sampler {   // temperature and top-p. Temperature 0 takes the best word.
-    float temperature = 0, top_p = 1; uint64_t seed = 88172645463325252ull; std::vector<int> never; std::vector<std::pair<float, int>> c;   // never: words that must not be picked
+    float temperature = 0, top_p = 1; uint64_t seed = 88172645463325252ull; std::vector<std::pair<int, int>> instead; std::vector<std::pair<float, int>> c;   // instead: the first word is never picked, its probability goes to the second
     double random() { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return (seed >> 11) * 0x1p-53; }
     int operator()(float * z) {
-        for (int t : never) z[t] = -INFINITY;
+        for (auto [a, b] : instead) { const float high = std::max(z[a], z[b]); if (high > -INFINITY) z[b] = high + std::log1p(std::exp(std::min(z[a], z[b]) - high)); z[a] = -INFINITY; }
         __m512 m = _mm512_set1_ps(-INFINITY); for (int i = 0; i < VOCAB; i += 16) m = _mm512_max_ps(m, _mm512_loadu_ps(z + i)); const float top = _mm512_reduce_max_ps(m);
         if (temperature <= 0) { const __m512 t = _mm512_set1_ps(top); for (int i = 0;; i += 16) if (const __mmask16 k = _mm512_cmp_ps_mask(_mm512_loadu_ps(z + i), t, _CMP_EQ_OQ)) return i + __builtin_ctz(k); }
         const float reach = 14 * std::min(1.f, temperature); const __m512 lim = _mm512_set1_ps(top - reach); c.clear(); double all = 0;
@@ -62,7 +62,7 @@ struct Generator {
         e.margin = pick.temperature <= 0 ? 10 : std::max(10.f, 14 * std::min(1.f, pick.temperature));   // the words that get exact scores: none that the sampler can pick is left out
         while (go && stats.answer < most_new && (int) have.size() + Pace::MOST + 2 < e.max_ctx) {
             stats.answer++; if (!say(next)) break; if (between) { const double a = now(); between(have.size()); other_s += now() - a; } look.push(next); const int pos = have.size(), was = look.len; int32_t b[Pace::MOST + 1] = {next}; float sure[Pace::MOST]; int n = 0; bool copying = false; double td = 0; const double ta = now();
-            if (copy && look.sure() > 0) { const int k = look.guess(Pace::MOST, b + 1); std::fill(sure, sure + k, look.sure()); double rate; const int m = pace.pick(sure, k, pos, 0, &rate); if (m > 0 && rate * pace.cost(1, pos) > 1.5) { copying = true; n = m; } }
+            if (copy && look.sure() > 0) { const int k = look.guess(Pace::MOST, b + 1); std::fill(sure, sure + k, look.sure()); double rate; const int m = pace.pick(sure, k, pos, 0, &rate); if (m > 0 && rate * pace.cost(1, pos) > 2.25) { copying = true; n = m; } }
             const bool drafting = d && !copying && pace.worth_it(); if (drafting) { d->guess(next, pos, Draft::BLOCK, b + 1, sure); td = now() - ta; n = pace.pick(sure, most, pos, 1e3 * td); }
             n = std::min(n, most_new - stats.answer); const double tb = now(); e.forward(b, n + 1, pos); e.logits(e.hidden, n + 1, z); const double tc = now(); stats.passes++; stats.guesses += n; int k = 0;
             while (true) { next = pick(z + (size_t) k * VOCAB); if (k == n || next != b[k + 1]) break; k++; stats.answer++; if (!say(next)) { go = false; break; } look.push(next); }
