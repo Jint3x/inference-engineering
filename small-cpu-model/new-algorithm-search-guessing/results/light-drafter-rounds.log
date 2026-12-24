@@ -1,0 +1,12 @@
+round 1  old            52.3 with guesses    45.8 one by one
+round 1  light          52.7 with guesses    45.3 one by one
+round 2  light          56.5 with guesses    46.0 one by one
+round 2  old            52.7 with guesses    43.5 one by one
+round 3  old            50.1 with guesses    44.2 one by one
+round 3  light          57.0 with guesses    46.9 one by one
+round 4  light          55.7 with guesses    46.8 one by one
+round 4  old            53.2 with guesses    46.7 one by one
+
+median over the rounds (in brackets: median of the ratios to the first program in the same round)
+old            52.5 with guesses (1.000x)     45.0 one by one (1.000x)   same answer as the first run: 1 of 4
+light          56.1 with guesses (1.060x)     46.4 one by one (1.030x)   same answer as the first run: 0 of 4

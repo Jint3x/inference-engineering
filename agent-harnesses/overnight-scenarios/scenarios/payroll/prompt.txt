@@ -1,0 +1,1 @@
+Hi, this is Tomas from the bakery Morgenrot. Please work out the pay for last week. The hours are in timesheet.xlsx and our rules are in rules.md. Write the result to pay.csv with the columns name, hours, pay (pay in euros with two decimals), sorted by name, and tell me the total. Python with openpyxl is installed.

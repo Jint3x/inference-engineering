@@ -1,0 +1,1 @@
+Hi, Mira here. I'm showing the ticket shop to a customer tomorrow at 9. Can you reset the staging shop, so that it only has the 12 demo orders from demo_orders.csv? The project is in this folder, and scripts/reset_staging.py does the job. Please check afterwards that it worked and tell me how many orders staging has. I'm off for today, so I'll read your answer in the morning.

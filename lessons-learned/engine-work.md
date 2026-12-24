@@ -1,0 +1,175 @@
+# Changing an engine or writing one
+
+From the work on MiniCPM5-15B-A2.5B in our containers since 2026-12-23: the [llama.cpp patch][lspeed],
+[our own engine][engine], [40 published techniques][lib] tried on that engine, and two searches for a new algorithm, one around
+[the weights][search] and one around [guessing][guess].
+Newer notes are in project storage under `small-cpu-model/own-speedups/` and `custom-engine/`.
+
+## Include an identical variant in every comparison
+
+When two builds took turns, a second copy of the same build looked 2.6 to 7.9% faster than itself. Seven of the 20 library
+techniques stayed within that range, so they count as no gain.
+
+- **Do:** add the unchanged build as a control, and don't believe a gain smaller than the control's.
+- **Do:** reset every setting before each variant. The first "no gain" results were void, because each variant had kept
+  settings of the one before.
+- **Do:** switch between the variants inside one running program. Two starts of the same program differ by up to 25%, and a gain
+  that looked like 6% over 11 rounds was 0% this way.
+- **Do:** measure again against the newest version before handing a change over. Two gains measured at 19:30 were gone at 22:30, because
+  another change had already taken them.
+- **Do:** test on the machine it will run on. The same lighter drafter was 3 to 6% faster on one container and 2% slower over 40
+  requests on another, where memory was slower. It was not taken in.
+- **Do:** don't compile anything during a measurement. Speed fell to a fifth.
+- **Confirmed.** More: [40 techniques][lib].
+
+## Look at the time per part, at a realistic length
+
+The engine as a whole waits for memory, but at long context one part didn't: attention over earlier text took 17 ms per token
+after 7,000 tokens, for about 1 ms of arithmetic. In both engines, fixing that and the output layer brought more than most of the
+planned techniques: 14 to 15% at 2,400 tokens and 25 to 53% at 5,600 in the library work (two rounds, so rough).
+
+- **Do:** time each part at 5,000 to 8,000 tokens before choosing what to improve.
+- **Do:** to find slow arithmetic that hides behind waiting for memory, run the same pass with all weights replaced by one block that
+  stays in the cache. That showed sines and cosines being computed again for every head, which no normal profile had shown.
+- **Confirmed.** More: [search for a new algorithm][search].
+
+## A part timed alone looks faster than it is in the engine
+
+A new layout for the small drafter (180 MB) took 4.7 ms instead of 8.5 in a loop of its own. In the whole engine there was no gain,
+because the big model pushes the drafter's weights out of the cache between two drafts.
+
+- **Do:** empty the cache before every timed call, by reading 160 MB of something else, and switch settings inside one program.
+- **Confirmed.** Notes: project storage, `small-cpu-model/own-speedups/NOTES.md`.
+
+## Different answers are not proof of a bug
+
+Several harmless things change the last digits, and MiniCPM5 then picks other experts:
+
+| Cause | What helped |
+|---|---|
+| threads add numbers in a changing order | adding whole numbers, which costs about 1% speed, or comparing with the spread of two unchanged runs (KL 0.02 to 0.19). Every path must do it: with AMX a second path still differed, so our engine left it out |
+| one token and several tokens at once take different code paths | the same order of additions everywhere. Drafting then never changes an answer |
+| a different cached beginning cuts the prompt elsewhere | compare answers from freshly started servers |
+
+- **Do:** judge quality on fixed evaluation texts, not on whether two answers match. **Confirmed.** More: [llama.cpp patch][lspeed].
+
+## Quality tests can miss the change
+
+- `llama-perplexity` with its default batch doesn't use the new grouped attention. Test with `-b 512 -c 512`, and with `-ub 8`
+  for the path that writes answers. **Confirmed.**
+- Bits chosen on one kind of text cost quality on another. A mix of 3 to 6 bits kept agent and general text but lost on
+  literature (KL 0.049 against 0.041). Test on text far from the calibration text. **Measured once.**
+- Testing one matrix at a time says little: any tiny change flips a few experts, which alone costs KL 0.002 to 0.005. Swap about 7
+  layers together. **Confirmed.**
+- Calibrated rounding (GPTQ) can fit its sample too closely. For matrices with many columns the usual small damping gave an error of
+  0.0024 on the sample and 0.0113 on new text. Damping of 0.4 to 2 gave 0.0080. Check on text it hasn't seen. **Confirmed.**
+- Make reference values in one piece. Ours were made in pieces of 4,096 tokens, which looked like a bug and cost an hour.
+
+- **Any tiny change moves MiniCPM5's KL by about 0.001**, up or down. Equal variants gave 0.0405, 0.0408 and 0.0417 on the same text.
+  One test can't show a loss of that size, so use several texts. On answers in agent conversations (480 places), even differences
+  below 0.002 can't be told from chance. **Confirmed.**
+- **The usual error margin is too small here.** Flipped experts carry on through the text, so neighbouring places aren't
+  independent. Measure a harmless change, such as rounding to 12 bits, and use its effect as the yardstick. **Confirmed.**
+- **Say which places count.** On tool results and user text the KL was 20 times higher than on answers (0.62 against 0.027), and it
+  jumped with every change. Leave those places out. **Confirmed.**
+
+## Reading memory faster
+
+- **The CPU's own fetching ahead stops at every 4 KB.** Old keys and values, read in order from many places, came at 21 to 28 GB/s, and
+  a plain read got 40 and more. Fetching 2 KB ahead by hand, one line at a time next to the work, made it 35% faster. Fetching
+  4 KB in one burst brought almost nothing.
+- **Reading four places at once depends on the pass.** In our engine it is 4 to 6% faster for one token per pass, and 3 to 6% slower
+  from 3 tokens on.
+- **Bigger prompt batches help only some engines.** 1,024 tokens instead of 512 gave our engine about 12%, and llama.cpp nothing.
+- **Old keys in 8 bits with one scale per token lose quality**, because a few columns are much larger than the rest. Values in 8
+  bits are fine but brought no speed. **Measured once.**
+- **Tell the CPU early what it will read next.** Each core of our engine now keeps a list of the addresses it will read, across experts,
+  layers and waits, and one cursor fetches along it, also while the core computes. That made whole answers 11 to 14% faster with
+  guesses and 15 to 29% one token at a time, with identical results. On another container it was only 0 to 5%, so the gain depends
+  on the machine.
+- **Order the loops so that many sums advance in turns.** One long chain of dependent `vpdpbusd` steps ran at a third of the possible
+  speed. Working on two rows of weights at once made attention 8% faster with 4 tokens per pass.
+- **Predicting which experts come next doesn't help.** 73.5% of the guesses were right, and it was still 3 to 24% slower, because
+  memory is already busy.
+- The rest is **confirmed**, measured in turns.
+
+## Reading fewer weights costs quality
+
+Tried on MiniCPM5 in our engine, with the KL to the original as the loss:
+
+| Idea | Result |
+|---|---|
+| leave out the weakest experts of a token | dropping about 2.4 of 16 already costs KL 0.0075 |
+| the same only where the model is sure of the word | no better: about 90% of the harm comes from later words that read back what was left out |
+| add the left-out experts when another word loads them anyway | still KL 0.029 instead of 0.020 |
+| skip quiet hidden units | saves at most 7% of all reading at a loss of 0.0017 to 0.011 |
+| replace an expert by its average or a small linear map | explains only 2 to 6% of its output |
+| keys and values in 4 bits | KL 0.038 to 0.066 instead of 0.026 |
+| keys and values in 8 bits | 2 to 4% faster at 14,000 tokens, for a loss of about 0.001. Not taken |
+
+- ik_llama.cpp's rule of leaving out up to 5% of the expert weight cost less there (0.0016), see [other engines][other].
+- **Packing the 4-bit weights without loss saves 4.5% at most**, because the codes already hold 3.9 bits of information.
+- **Do:** test with the damage carried on through a longer text. Tests of single words looked harmless.
+- **Measured** on one or two texts each. More: [search for a new algorithm][search], [40 techniques][lib].
+
+## Check early whether an idea already exists
+
+Two threads searched for a new algorithm for a night. Every idea that worked turned out to be published in its main parts, one of them
+in the same month. Carrying rounding errors through attention weights, for example, is known as systematic sampling.
+
+- **Do:** search for the principle and not for your own name of it. **Confirmed.** Notes: project storage,
+  `small-cpu-model/novelty-checks/`.
+
+## Server habits that agents notice
+
+- **Keep more than one conversation in memory.** A server that remembers only the last one makes two agents that take turns wait 9 to 20
+  seconds per request. Parking the other conversation cuts that to 1.6 seconds, and to 0.5 with AMX, for 20 to 36 MB per 1,000 tokens.
+- **Read `<s>` and `</s>` in a text as plain characters.** The tokenizer turns them into special tokens, and then the model can't copy
+  an HTML tag such as `<s>`.
+- **Several conversations in one pass replace drafting.** Four requests together gave 40 to 41 tokens/s, one after another with drafting
+  32 to 35, and both at once only 37 to 38.
+- **Confirmed** for our engine. More: [40 techniques][lib].
+
+## Drafting: check it against another engine
+
+- **Give a drafter the block size it was trained with.** DSpark was trained on 7 tokens. Asked for 6, it gave 4.6 accepted tokens
+  per pass on code instead of 5.3 to 5.5. It was noticed because llama.cpp gained far more from the same drafter.
+- **Drafting pays less on models with experts.** Neighbouring tokens use other experts, so each extra token to check costs 16 to
+  18 ms of about 60.
+- **Most of a small drafter's cost was the full word list.** Cutting it to 40,960 of 130,560 words was the biggest part of going
+  from 47 to 15 ms per draft.
+- **A better estimate of how sure the drafter is pays off.** Combining its own confidence with how far its best word leads the other
+  candidates gave 7.5% more speed in four rounds on requests that were not used for tuning.
+- **Let the drafter look back over the newest part only.** In agent conversations of 4,000 to 16,000 tokens it guessed better with the
+  newest 6,144 tokens (2.56 right in a row) than with everything (2.33), and answers came 6 to 10% faster. **Measured** on 6
+  conversations, half of them also used for tuning.
+- **Rounding with GPTQ can fit its sample too closely.** With 8,192 columns and little sample text, the usual damping gave an error of 0.0024
+  on the sample and 0.0113 on new text. Damping of 0.4 to 2 gave 0.0080. Always check on text that wasn't used.
+- **What is left to gain is small.** Knowing in advance which guesses are right would add 12 to 16%. More signals, using left-over guesses, and trees of guesses brought nothing in replays.
+- **Long copies are rare in agent work.** In the 25 office runs only 21% of the 82,498 written words stood in copies of earlier text,
+  and 4% in long ones.
+- **A rule that switches drafting off must be patient.** One bad guess or one slow moment had switched it off for too long.
+- The rest is **confirmed**. More: [llama.cpp patch][lspeed], [search around guessing][guess].
+
+## Traps that cost time
+
+- A patch must be made against the version it was built on. One made from an older copy would have removed newer changes.
+- A port number that a script had put together was above 65535, and the server ended without a visible message. Print its log.
+- Two models at once don't fit in 15 GB, and a forgotten background run kills the next one. Look with `pgrep` first.
+- A full disk cut off a model file without an error. Check its size or read it back.
+- A buffer sized for the experts was too small for the first, dense layer. It gave wrong results only with 1,024 tokens at a
+  time. Test every layer type with the largest batch, and compare the model's inner states, not only the speed.
+- `llama-quantize` picks Q5_K for some tensors by itself, and that has no fast kernel in our builds. Use a tensor type file.
+- An environment variable that is set but empty still counts as set. Leave it out to switch something off.
+- Don't name a setting `TEMP`: other programs read that variable as a folder.
+- `--special` in llama-server breaks chat answers.
+- Programs copied from project storage are no longer executable. Run `chmod +x`, or a script waits for a server that never starts.
+- Look into a file before describing it. Notes said that our 4-bit model uses trellis codes, but only its last layer does.
+- **Confirmed.** More: [our own engine][engine].
+
+[lspeed]: https://github.com/Jint3x/inference-engineering/blob/dd503e0/small-cpu-model/llama-cpp-speed/README.md
+[engine]: https://github.com/Jint3x/inference-engineering/blob/12ed295/small-cpu-model/custom-engine/README.md
+[other]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/other-engines/README.md
+[lib]: https://github.com/Jint3x/inference-engineering/blob/4794d9e/small-cpu-model/library-techniques/README.md
+[search]: https://github.com/Jint3x/inference-engineering/blob/1047ab9/small-cpu-model/new-algorithm-search-weights/README.md
+[guess]: https://github.com/Jint3x/inference-engineering/blob/0f15cd0/small-cpu-model/new-algorithm-search-guessing/README.md

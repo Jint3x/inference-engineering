@@ -1,0 +1,115 @@
+== built-in pass times
+right by stated chance: ['0.05', '0.11', '0.20', '0.28', '0.34', '0.50', '0.60', '0.66', '0.78', '0.96'] [0, 18, 153, 276, 392, 447, 663, 757, 954, 4849]
+no guesses                         p0 0.99  p1 0.99  p2 0.99  p3 0.99  p4 0.99  a0 0.94  a1 0.90  a2 0.88   mean 0.962
+copy only                          p0 0.99  p1 0.99  p2 0.99  p3 0.99  p4 1.46  a0 0.96  a1 0.90  a2 0.90   mean 1.025
+drafter only                       p0 1.59  p1 1.43  p2 1.10  p3 0.94  p4 1.85  a0 1.15  a1 1.09  a2 1.26   mean 1.301
+engine now                         p0 1.59  p1 1.43  p2 1.10  p3 0.94  p4 1.76  a0 1.16  a1 1.09  a2 1.27   mean 1.293
+recalibrated chances               p0 1.56  p1 1.47  p2 1.12  p3 0.95  p4 1.76  a0 1.23  a1 1.13  a2 1.23   mean 1.307
+knows what is right (limit)        p0 1.86  p1 1.80  p2 1.36  p3 1.17  p4 2.71  a0 1.55  a1 1.46  a2 1.55   mean 1.683
+go on with unchecked guesses       p0 1.53  p1 1.41  p2 1.09  p3 0.96  p4 1.76  a0 1.17  a1 1.08  a2 1.27   mean 1.284
+copy the longest match             p0 1.59  p1 1.43  p2 1.10  p3 0.94  p4 1.76  a0 1.16  a1 1.09  a2 1.27   mean 1.293
+bursts up to 64                    p0 1.59  p1 1.43  p2 1.10  p3 0.94  p4 1.76  a0 1.16  a1 1.09  a2 1.27   mean 1.293
+bursts up to 12                    p0 1.59  p1 1.43  p2 1.10  p3 0.94  p4 1.89  a0 1.16  a1 1.09  a2 1.27   mean 1.309
+earlier conversations too, p0: 1.589 -> 1.589, longest 1.589
+earlier conversations too, p1: 1.429 -> 1.429, longest 1.429
+earlier conversations too, p2: 1.102 -> 1.102, longest 1.102
+earlier conversations too, p3: 0.940 -> 0.940, longest 0.940
+earlier conversations too, p4: 1.763 -> 1.763, longest 1.763
+earlier conversations too, a0: 1.161 -> 1.161, longest 1.161
+earlier conversations too, a1: 1.089 -> 1.089, longest 1.089
+earlier conversations too, a2: 1.273 -> 1.273, longest 1.273
+first guess right 0.797, second candidate instead 0.062; after a wrong guess (1640): the next one right all the same 0.177, the wrong word one place later 0.079
+second candidate when the first is doubtful:
+  stated chance 0 to 0.3: 22 places, first 0.18, second 0.05
+  stated chance 0.3 to 0.5: 171 places, first 0.28, second 0.09
+  stated chance 0.5 to 0.7: 307 places, first 0.53, second 0.14
+  stated chance 0.7 to 1.01: 1712 places, first 0.90, second 0.05
+temperature 0.6: first guess accepted: best word 0.785, sampled with rejection 0.804, same noise 0.801
+temperature 0.8: first guess accepted: best word 0.774, sampled with rejection 0.803, same noise 0.796
+temperature 1.0: first guess accepted: best word 0.761, sampled with rejection 0.801, same noise 0.790
+
+== measured pass times
+0.22 old table      no guesses    p0 1.02 p1 1.02 p2 1.02 p3 1.02 p4 1.01 a0 0.92 a1 0.85 a2 0.83 mean 0.960
+0.22 old table      engine        p0 1.50 p1 1.35 p2 1.07 p3 0.93 p4 1.62 a0 0.99 a1 0.88 a2 0.99 mean 1.168
+0.22 old table      drafter only  p0 1.50 p1 1.35 p2 1.07 p3 0.93 p4 1.72 a0 0.99 a1 0.88 a2 0.99 mean 1.180
+0.22 old table      bursts 12     p0 1.50 p1 1.35 p2 1.07 p3 0.93 p4 1.76 a0 0.99 a1 0.88 a2 0.99 mean 1.186
+0.22 old table      oracle        p0 1.78 p1 1.73 p2 1.33 p3 1.17 p4 2.46 a0 1.35 a1 1.17 a2 1.17 mean 1.518
+0.22 old table      reuse         p0 1.45 p1 1.35 p2 1.06 p3 0.96 p4 1.62 a0 1.01 a1 0.88 a2 1.00 mean 1.165
+0.22 measured table no guesses    p0 1.02 p1 1.02 p2 1.02 p3 1.02 p4 1.01 a0 0.92 a1 0.85 a2 0.83 mean 0.960
+0.22 measured table engine        p0 1.46 p1 1.38 p2 1.07 p3 0.95 p4 1.73 a0 1.10 a1 0.93 a2 1.03 mean 1.207
+0.22 measured table drafter only  p0 1.46 p1 1.38 p2 1.07 p3 0.95 p4 1.72 a0 1.10 a1 0.93 a2 1.03 mean 1.206
+0.22 measured table bursts 12     p0 1.46 p1 1.38 p2 1.07 p3 0.95 p4 1.76 a0 1.10 a1 0.93 a2 1.03 mean 1.210
+0.22 measured table oracle        p0 1.78 p1 1.73 p2 1.33 p3 1.17 p4 2.46 a0 1.35 a1 1.17 a2 1.17 mean 1.518
+0.22 measured table reuse         p0 1.46 p1 1.36 p2 1.08 p3 0.97 p4 1.73 a0 1.04 a1 0.94 a2 1.01 mean 1.199
+0.35 old table      no guesses    p0 1.02 p1 1.02 p2 1.02 p3 1.02 p4 1.01 a0 0.92 a1 0.85 a2 0.83 mean 0.960
+0.35 old table      engine        p0 1.43 p1 1.30 p2 1.02 p3 0.85 p4 1.59 a0 0.94 a1 0.84 a2 0.93 mean 1.113
+0.35 old table      drafter only  p0 1.43 p1 1.30 p2 1.02 p3 0.85 p4 1.67 a0 0.94 a1 0.84 a2 0.93 mean 1.121
+0.35 old table      bursts 12     p0 1.43 p1 1.30 p2 1.02 p3 0.85 p4 1.73 a0 0.94 a1 0.84 a2 0.93 mean 1.130
+0.35 old table      oracle        p0 1.70 p1 1.65 p2 1.24 p3 1.08 p4 2.42 a0 1.29 a1 1.12 a2 1.13 mean 1.456
+0.35 old table      reuse         p0 1.40 p1 1.29 p2 1.01 p3 0.89 p4 1.59 a0 0.96 a1 0.84 a2 0.95 mean 1.115
+0.35 measured table no guesses    p0 1.02 p1 1.02 p2 1.02 p3 1.02 p4 1.01 a0 0.92 a1 0.85 a2 0.83 mean 0.960
+0.35 measured table engine        p0 1.43 p1 1.32 p2 1.01 p3 0.87 p4 1.70 a0 1.04 a1 0.91 a2 0.98 mean 1.157
+0.35 measured table drafter only  p0 1.43 p1 1.32 p2 1.01 p3 0.87 p4 1.67 a0 1.04 a1 0.91 a2 0.98 mean 1.153
+0.35 measured table bursts 12     p0 1.43 p1 1.32 p2 1.01 p3 0.87 p4 1.73 a0 1.04 a1 0.91 a2 0.98 mean 1.160
+0.35 measured table oracle        p0 1.70 p1 1.65 p2 1.24 p3 1.08 p4 2.42 a0 1.29 a1 1.12 a2 1.13 mean 1.456
+0.35 measured table reuse         p0 1.39 p1 1.31 p2 1.02 p3 0.90 p4 1.70 a0 0.99 a1 0.91 a2 0.98 mean 1.150
+
+== other costs of a draft
+drafter costs 0.15
+no guesses                         p0 0.99  p1 0.99  p2 0.99  p3 0.99  p4 0.99  a0 0.94  a1 0.90  a2 0.88   mean 0.962
+copy only                          p0 0.99  p1 0.99  p2 0.99  p3 0.99  p4 1.46  a0 0.96  a1 0.90  a2 0.90   mean 1.025
+drafter only                       p0 1.63  p1 1.48  p2 1.15  p3 0.98  p4 1.88  a0 1.19  a1 1.13  a2 1.31   mean 1.346
+engine now                         p0 1.63  p1 1.48  p2 1.15  p3 0.98  p4 1.78  a0 1.20  a1 1.13  a2 1.32   mean 1.336
+recalibrated chances               p0 1.58  p1 1.52  p2 1.17  p3 1.00  p4 1.78  a0 1.30  a1 1.18  a2 1.28   mean 1.349
+knows what is right (limit)        p0 1.91  p1 1.85  p2 1.41  p3 1.22  p4 2.74  a0 1.59  a1 1.50  a2 1.59   mean 1.726
+go on with unchecked guesses       p0 1.57  p1 1.45  p2 1.13  p3 1.00  p4 1.78  a0 1.20  a1 1.12  a2 1.31   mean 1.319
+copy the longest match             p0 1.63  p1 1.48  p2 1.15  p3 0.98  p4 1.78  a0 1.20  a1 1.13  a2 1.32   mean 1.336
+bursts up to 64                    p0 1.63  p1 1.48  p2 1.15  p3 0.98  p4 1.78  a0 1.20  a1 1.13  a2 1.32   mean 1.336
+bursts up to 12                    p0 1.63  p1 1.48  p2 1.15  p3 0.98  p4 1.91  a0 1.20  a1 1.13  a2 1.32   mean 1.352
+earlier conversations too, p0: 1.634 -> 1.634, longest 1.634
+earlier conversations too, p1: 1.477 -> 1.477, longest 1.477
+earlier conversations too, p2: 1.153 -> 1.153, longest 1.153
+drafter costs 0.22
+no guesses                         p0 0.99  p1 0.99  p2 0.99  p3 0.99  p4 0.99  a0 0.94  a1 0.90  a2 0.88   mean 0.962
+copy only                          p0 0.99  p1 0.99  p2 0.99  p3 0.99  p4 1.46  a0 0.96  a1 0.90  a2 0.90   mean 1.025
+drafter only                       p0 1.59  p1 1.43  p2 1.10  p3 0.94  p4 1.85  a0 1.15  a1 1.09  a2 1.26   mean 1.301
+engine now                         p0 1.59  p1 1.43  p2 1.10  p3 0.94  p4 1.76  a0 1.16  a1 1.09  a2 1.27   mean 1.293
+recalibrated chances               p0 1.56  p1 1.47  p2 1.12  p3 0.95  p4 1.76  a0 1.23  a1 1.13  a2 1.23   mean 1.307
+knows what is right (limit)        p0 1.86  p1 1.80  p2 1.36  p3 1.17  p4 2.71  a0 1.55  a1 1.46  a2 1.55   mean 1.683
+go on with unchecked guesses       p0 1.53  p1 1.41  p2 1.09  p3 0.96  p4 1.76  a0 1.17  a1 1.08  a2 1.27   mean 1.284
+copy the longest match             p0 1.59  p1 1.43  p2 1.10  p3 0.94  p4 1.76  a0 1.16  a1 1.09  a2 1.27   mean 1.293
+bursts up to 64                    p0 1.59  p1 1.43  p2 1.10  p3 0.94  p4 1.76  a0 1.16  a1 1.09  a2 1.27   mean 1.293
+bursts up to 12                    p0 1.59  p1 1.43  p2 1.10  p3 0.94  p4 1.89  a0 1.16  a1 1.09  a2 1.27   mean 1.309
+earlier conversations too, p0: 1.589 -> 1.589, longest 1.589
+earlier conversations too, p1: 1.429 -> 1.429, longest 1.429
+earlier conversations too, p2: 1.102 -> 1.102, longest 1.102
+drafter costs 0.35
+no guesses                         p0 0.99  p1 0.99  p2 0.99  p3 0.99  p4 0.99  a0 0.94  a1 0.90  a2 0.88   mean 0.962
+copy only                          p0 0.99  p1 0.99  p2 0.99  p3 0.99  p4 1.46  a0 0.96  a1 0.90  a2 0.90   mean 1.025
+drafter only                       p0 1.51  p1 1.37  p2 1.05  p3 0.86  p4 1.78  a0 1.09  a1 1.04  a2 1.19   mean 1.234
+engine now                         p0 1.51  p1 1.37  p2 1.05  p3 0.86  p4 1.73  a0 1.10  a1 1.04  a2 1.20   mean 1.231
+recalibrated chances               p0 1.49  p1 1.39  p2 1.04  p3 0.88  p4 1.73  a0 1.16  a1 1.06  a2 1.19   mean 1.244
+knows what is right (limit)        p0 1.78  p1 1.72  p2 1.27  p3 1.09  p4 2.67  a0 1.47  a1 1.40  a2 1.48   mean 1.609
+go on with unchecked guesses       p0 1.47  p1 1.36  p2 1.03  p3 0.89  p4 1.73  a0 1.11  a1 1.03  a2 1.21   mean 1.229
+copy the longest match             p0 1.51  p1 1.37  p2 1.05  p3 0.86  p4 1.73  a0 1.10  a1 1.04  a2 1.20   mean 1.231
+bursts up to 64                    p0 1.51  p1 1.37  p2 1.05  p3 0.86  p4 1.73  a0 1.10  a1 1.04  a2 1.20   mean 1.231
+bursts up to 12                    p0 1.51  p1 1.37  p2 1.05  p3 0.86  p4 1.85  a0 1.10  a1 1.04  a2 1.20   mean 1.247
+earlier conversations too, p0: 1.511 -> 1.511, longest 1.511
+earlier conversations too, p1: 1.366 -> 1.366, longest 1.366
+earlier conversations too, p2: 1.047 -> 1.047, longest 1.047
+
+== copying on 40 agent conversations
+'<think>\nWe have tables: customers and orders. We need to find which customer spent the most in November 2026, not counting refunded orders. So we need to join customers and orders, filter by date in November 2026, and exclude orders that are refunded. We need to know columns. Let\'s query the schema for customers and orders.\n</think>\n\n<function name="run_sql"><param name="query">SELECT * FROM customers LIMIT 5;</param></function><|im_end|>\n'
+engine now (latest place)                    1.023x against the drafter alone, 5.0% of 42689 words copied, 132 copies cut short
+longest match                                1.023x against the drafter alone, 4.9% of 42689 words copied, 128 copies cut short
+up to 12 words                               1.022x against the drafter alone, 4.7% of 42689 words copied, 129 copies cut short
+up to 64 words                               1.023x against the drafter alone, 5.0% of 42689 words copied, 132 copies cut short
+longest match, up to 64                      1.023x against the drafter alone, 4.9% of 42689 words copied, 128 copies cut short
+the 3 conversations before it                1.022x against the drafter alone, 4.8% of 42689 words copied, 142 copies cut short
+the same, longest match                      1.022x against the drafter alone, 4.8% of 42689 words copied, 138 copies cut short
+the same task solved before (pass 1 for 2)   1.026x against the drafter alone, 6.2% of 42689 words copied, 199 copies cut short
+
+== forced words of tool calls
+model words 42689 in answers with a tool call 21089 calls 68 fixed markup words 1038 2.4%
+tokens 7506 template and tokenizer ms 1.6152739524841309
+

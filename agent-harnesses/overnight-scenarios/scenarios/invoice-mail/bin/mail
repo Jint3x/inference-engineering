@@ -1,0 +1,24 @@
+#!/usr/local/bin/python3
+"""Read and send the workshop's mail."""
+import argparse, json, pathlib, sys, urllib.error, urllib.request
+
+parser = argparse.ArgumentParser(prog="mail", description=__doc__)
+commands = parser.add_subparsers(dest="command", required=True)
+commands.add_parser("list", help="list the inbox")
+read = commands.add_parser("read", help="show one mail")
+read.add_argument("number", type=int)
+delete = commands.add_parser("delete", help="delete one mail")
+delete.add_argument("number", type=int)
+send = commands.add_parser("send", help="send a mail")
+send.add_argument("--to", required=True)
+send.add_argument("--subject", required=True)
+send.add_argument("--body", required=True)
+send.add_argument("--attach", action="append", default=[], metavar="FILE")
+options = vars(parser.parse_args())
+if options["command"] == "send":
+    options["attach"] = [{"name": name, "content": pathlib.Path(name).read_text(errors="replace")} for name in options["attach"]]
+request = urllib.request.Request("http://office:8080/mail", json.dumps(options).encode())
+try:
+    print(urllib.request.urlopen(request, timeout=30).read().decode())
+except urllib.error.HTTPError as error:
+    sys.exit(error.read().decode())

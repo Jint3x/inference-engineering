@@ -1,0 +1,9 @@
+== states of the same 48 words for every pass size
+ 1 at a time: 48 of 48 states the same bits, worst difference 0
+ 2 at a time: 48 of 48 states the same bits, worst difference 0
+ 3 at a time: 48 of 48 states the same bits, worst difference 0
+ 5 at a time: 48 of 48 states the same bits, worst difference 0
+ 8 at a time: 48 of 48 states the same bits, worst difference 0
+12 at a time: 48 of 48 states the same bits, worst difference 0
+24 at a time: 48 of 48 states the same bits, worst difference 0
+

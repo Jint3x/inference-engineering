@@ -10,13 +10,14 @@ links to where the details are.
 | [measuring.md](measuring.md) | before writing a benchmark or comparing two numbers |
 | [gpu-two-t4.md](gpu-two-t4.md) | before running a model on Kaggle's T4 x2 machine |
 | [cpu-small-models.md](cpu-small-models.md) | before running a small model on a CPU |
+| [engine-work.md](engine-work.md) | before changing an inference engine or testing such a change |
 | [coding-agents.md](coding-agents.md) | before running OpenCode or Claude Code against our own model |
 
-Last updated: 2026-12-23, 17:46 UTC.
+Last updated: 2026-12-24, 00:42 UTC.
 
 ## The ten that cost the most, or would have
 
-1. **Wait 40 minutes for a T4 x2 machine.** Ten runs were cancelled after 5 to 10 minutes. All nine that were left
+1. **Wait 40 minutes for a T4 x2 machine.** Ten runs were cancelled after 5 to 10 minutes. All ten that were left
    alone started, after 21 to 31 minutes. [Details](kaggle.md#t4-x2-runs-start-after-21-to-31-minutes-in-the-queue)
 2. **Append to `LD_LIBRARY_PATH`, and check that the model is on the GPU.** Replacing it hid the GPU driver twice. The first
    time llama.cpp ran on the CPU without an error, for a whole 40-minute session.

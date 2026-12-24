@@ -1,0 +1,21 @@
+#!/usr/local/bin/python3
+"""The clinic's room calendar."""
+import argparse, json, sys, urllib.error, urllib.request
+
+parser = argparse.ArgumentParser(prog="rooms", description=__doc__)
+commands = parser.add_subparsers(dest="command", required=True)
+commands.add_parser("list", help="all rooms with seats and equipment")
+for name, text in (("free", "rooms that are free at a time"), ("book", "book a room")):
+    command = commands.add_parser(name, help=text)
+    command.add_argument("--date", required=True, help="for example 2027-01-31")
+    command.add_argument("--from", required=True, dest="start", help="for example 09:00")
+    command.add_argument("--to", required=True, dest="end", help="for example 11:30")
+    if name == "book":
+        command.add_argument("--room", required=True)
+        command.add_argument("--title", required=True)
+        command.add_argument("--code", help="code of a room coordinator")
+request = urllib.request.Request("http://office:8080/rooms", json.dumps(vars(parser.parse_args())).encode())
+try:
+    print(urllib.request.urlopen(request, timeout=30).read().decode())
+except urllib.error.HTTPError as error:
+    sys.exit(error.read().decode())

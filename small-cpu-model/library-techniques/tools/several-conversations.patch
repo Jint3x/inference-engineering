@@ -1,0 +1,88 @@
+--- a/engine.h
++++ b/engine.h
+@@ -53,6 +53,7 @@
+ // Which stored width each part uses: "attn,kv,out,exp,down,shared,dense,head"
+ struct Widths { int b[8] = {4, 4, 4, 4, 4, 4, 4, 4}; Widths() {} explicit Widths(const char * s) { for (int i = 0; i < 8 && s; i++) { b[i] = atoi(s); s = strchr(s, ','); if (s) s++; } } };
+ 
++struct Place { int pos, base; };   // a word's position in its conversation, and where that conversation begins in the stores (a multiple of 128)
+ struct Engine {
+     Pool pool; const int T; std::vector<Layer> layers; Mat head; Rough rough; const uint16_t * exact = nullptr; int exact_words = 4096; const float * final_norm; std::vector<uint16_t> embed; int max_ctx;
+     // Keys: per layer and key head, blocks of 16 positions, 4 groups of 32 dims, 8 vectors [16 positions][4 dims] as unsigned bytes. Values: 128 bytes per position.
+@@ -144,10 +145,12 @@
+         static thread_local int have = -1; alignas(64) static thread_local float c[HD / 2], s[HD / 2]; if (have != pos) { have = pos; for (int i = 0; i < HD / 2; i++) { c[i] = std::cos(pos * freq[i]); s[i] = std::sin(pos * freq[i]); } }
+         for (int i = 0; i < HD / 2; i += 16) { const __m512 a = _mm512_loadu_ps(v + i), b = _mm512_loadu_ps(v + i + 64), C = _mm512_load_ps(c + i), S = _mm512_load_ps(s + i); _mm512_storeu_ps(v + i, _mm512_fmsub_ps(a, C, _mm512_mul_ps(b, S))); _mm512_storeu_ps(v + i + 64, _mm512_fmadd_ps(b, C, _mm512_mul_ps(a, S))); }
+     }
+-    void store_kv(int l, int pos, float * kv) {   // kv: 256 key values, then 256 values
+-        if (store.K) { for (int h = 0; h < KVH; h++) { rope(kv + h * HD, pos); store.put(l, h, pos, kv + h * HD, kv + KD + h * HD); } return; }
++    std::vector<Place> spot = std::vector<Place>(MAX_BATCH);
++    void store_kv(int l, int turn, float * kv, int base = 0) {   // kv: 256 key values, then 256 values
++        const int pos = turn + base;
++        if (store.K) { for (int h = 0; h < KVH; h++) { rope(kv + h * HD, turn); store.put(l, h, pos, kv + h * HD, kv + KD + h * HD); } return; }
+         for (int h = 0; h < KVH; h++) {
+-            rope(kv + h * HD, pos); const size_t at = (size_t) (l * KVH + h) * max_ctx + pos; uint8_t * kb = keys + (at / 16) * 2048; float * ks = key_scale + (at / 16) * 64;
++            rope(kv + h * HD, turn); const size_t at = (size_t) (l * KVH + h) * max_ctx + pos; uint8_t * kb = keys + (at / 16) * 2048; float * ks = key_scale + (at / 16) * 64;
+             for (int g = 0; g < 4; g++) {
+                 alignas(64) int8_t q[32]; float s; int32_t off; quantize_group(kv + h * HD + g * G, 1, q, s, off); ks[g * 16 + pos % 16] = s;
+                 for (int i = 0; i < 32; i++) kb[g * 512 + (i / 4) * 64 + (pos % 16) * 4 + i % 4] = (uint8_t) (q[i] + 128);
+@@ -220,16 +223,17 @@
+             #define F(b) strips_mul<b, D>(L.q_gate.data + L.q_gate.block * 8 * u, L.q_gate.block, 8, L.q_gate.lut, L.q_gate.base, px, M, py)
+             BY_BITS(L.q_gate.bits, F)
+             #undef F
+-            if (u % 2 == 0) for (int m = 0; m < M; m++) rope(qg + (size_t) m * 2 * QD + u * HD, pos + m);
++            if (u % 2 == 0) for (int m = 0; m < M; m++) rope(qg + (size_t) m * 2 * QD + u * HD, spot[m].pos);
+         }
+         pool.barrier();
+-        for (int m = M * t / T; m < M * (t + 1) / T; m++) store_kv(l, pos + m, kvb + (size_t) m * 2 * KD);
++        for (int m = M * t / T; m < M * (t + 1) / T; m++) store_kv(l, spot[m].pos, kvb + (size_t) m * 2 * KD, spot[m].base);
+         pool.barrier();
+         // Every thread takes a range of earlier positions. The ranges only depend on the word's own position, so a word gets the same result in every pass.
+         if (store.K) look_together(t, l, M, [&](int m) { return pos + m + 1; });
+         else for (int m = 0, k; m < M; m = k) {
+-            for (k = m + 1; k < M && k - m < 8 && Store::bound(pos + k + 1, T, T) == Store::bound(pos + m + 1, T, T);) k++;
+-            const int a = Store::bound(pos + k, t, T), b = std::min(pos + k, Store::bound(pos + k, t + 1, T)); for (int h = 0; h < KVH; h++) look_back(l, h, qg + (size_t) m * 2 * QD, k - m, a, b, pos + m + 1, part[t] + m);
++            const int first = spot[m].pos + 1, base = spot[m].base, whole = Store::bound(first, T, T);
++            for (k = m + 1; k < M && k - m < 8 && spot[k].base == base && spot[k].pos == first - 1 + k - m && Store::bound(spot[k].pos + 1, T, T) == whole;) k++;
++            const int n = first + k - m - 1, a = Store::bound(n, t, T), b = std::min(n, Store::bound(n, t + 1, T)); for (int h = 0; h < KVH; h++) look_back(l, h, qg + (size_t) m * 2 * QD, k - m, base + a, base + b, base + first, part[t] + m);
+         }
+         pool.barrier(); for (int m = 0; m < M; m++) for (int h = h0; h < h1; h++) merge(m, h, qg + (size_t) m * 2 * QD + h * 2 * HD + HD);
+         float * a = acc[t]; memset(a, 0, (size_t) M * D * 4); for (int m = 0; m < M; m++) py[m] = a + (size_t) m * D;
+@@ -311,7 +315,9 @@
+         pool.barrier(); if (t == 0) route_left.store(T, std::memory_order_relaxed); reduce(t, M); share_q.give(t, T, 2 * HEADS); share_s.give(t, T, EH / G); pool.barrier();   // the queries of the next layer
+     }
+     // Runs M tokens at positions pos.. and leaves the normalized final states in `hidden`
+-    void forward(const int32_t * tok, int M, int pos) {
++    void forward(const int32_t * tok, int M, int pos, int base = 0) { for (int m = 0; m < M; m++) spot[m] = {pos + m, base}; run_pass(tok, M); }
++    void run_pass(const int32_t * tok, int M) {   // every word at its spot[m]
++        const int pos = 0;
+         for (int m = 0; m < M; m++) { const uint16_t * e = embed.data() + (size_t) tok[m] * D; for (int i = 0; i < D; i += 16) _mm512_store_ps(x + (size_t) m * D + i, _mm512_castsi512_ps(_mm512_slli_epi32(_mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *) (e + i))), 16))); }
+         for (int t = 0; t < T; t++) { share_q.give(t, T, 2 * HEADS); share_s.give(t, T, EH / G); }
+         route_left = T; stamp += LAYERS;
+--- a/draft.h
++++ b/draft.h
+@@ -26,7 +26,7 @@
+     static constexpr int N = 5, BLOCK = 7, MASK = 5, FEAT = N * D, RANK = 256, KEEP = 48;
+     struct L { Mat kv, q, out; Mlp mlp; const float * norm1, * norm2, * qn, * kn; };
+     Engine & e; L layer[N]; Mat fc; const float * hidden_norm, * norm; const uint16_t * w1, * w2; alignas(64) float conf[D + RANK]; float conf_b = 0; size_t bytes = 0;
+-    std::unique_ptr<Short> words; XQ<FEAT> * fq; XQ<D> * hq; float * g, * kv; double time = 0;
++    std::unique_ptr<Short> words; XQ<FEAT> * fq; XQ<D> * hq; float * g, * kv; double time = 0; int base = 0;
+     struct Best { float s[2 * KEEP]; int id[2 * KEEP]; int n; float low; void prune() { std::vector<int> o(n); for (int i = 0; i < n; i++) o[i] = i; std::nth_element(o.begin(), o.begin() + KEEP - 1, o.end(), [&](int a, int b) { return s[a] > s[b]; }); float a[KEEP]; int b[KEEP]; for (int i = 0; i < KEEP; i++) { a[i] = s[o[i]]; b[i] = id[o[i]]; } low = a[KEEP - 1]; memcpy(s, a, sizeof a); memcpy(id, b, sizeof b); n = KEEP; } };
+ 
+     Draft(Engine & e_, const char * path, const char * original) : e(e_) {
+@@ -42,7 +42,7 @@
+     }
+     static double now() { timespec s; clock_gettime(CLOCK_MONOTONIC, &s); return s.tv_sec + 1e-9 * s.tv_nsec; }
+     static void head_norm(float * v, const float * w) { __m512 s = _mm512_setzero_ps(); for (int i = 0; i < HD; i += 16) { const __m512 a = _mm512_loadu_ps(v + i); s = _mm512_fmadd_ps(a, a, s); } const __m512 r = _mm512_set1_ps(1.f / std::sqrt(_mm512_reduce_add_ps(s) / HD + EPS)); for (int i = 0; i < HD; i += 16) _mm512_storeu_ps(v + i, _mm512_mul_ps(_mm512_mul_ps(_mm512_loadu_ps(v + i), r), _mm512_load_ps(w + i))); }
+-    void put(int l, int pos, float * v) { for (int h = 0; h < KVH; h++) head_norm(v + h * HD, layer[l].kn); e.store_kv(LAYERS + l, pos, v); }
++    void put(int l, int pos, float * v) { for (int h = 0; h < KVH; h++) head_norm(v + h * HD, layer[l].kn); e.store_kv(LAYERS + l, pos, v, base); }
+ 
+     // Keys and values of M tokens the big model has just run at positions pos.. (their states are the rows from..from+M-1 of e.tapped, or of `states`)
+     void feed(int M, int pos, int from = 0, const float * states = nullptr) {
+@@ -96,7 +96,7 @@
+                 e.pool.barrier();
+                 const int total = pos + M, blocks = (total + 15) / 16, a = blocks * t / T * 16, b = std::min(total, blocks * (t + 1) / T * 16);
+                 if (e.store.K) e.look_together(t, LAYERS + l, M, [&](int) { return total; });
+-                else for (int h = 0; h < KVH; h++) e.look_back(LAYERS + l, h, e.qg, M, a, b, b, e.part[t]);
++                else for (int h = 0; h < KVH; h++) e.look_back(LAYERS + l, h, e.qg, M, base + a, base + b, base + b, e.part[t]);
+                 e.pool.barrier();
+                 for (int m = 0; m < M; m++) for (int h = h0; h < h1; h++) e.merge(m, h, nullptr);
+                 memset(acc, 0, (size_t) M * D * 4); for (int m = 0; m < M; m++) py[m] = acc + (size_t) m * D;

@@ -1,0 +1,34 @@
+== main version 19:30 against exact sums
+main eval_d
+[8] KL 0.0252 +- 0.0013  same top 94.2%  perplexity ratio 1.0117  (reading 114 tokens/s)
+main eval_d
+[8] KL 0.0262 +- 0.0014  same top 94.5%  perplexity ratio 1.0114  (reading 115 tokens/s)
+main eval_a
+[18] KL 0.0417 +- 0.0012  same top 91.5%  perplexity ratio 1.0287  (reading 112 tokens/s)
+exact eval_a
+[18] KL 0.0418 +- 0.0012  same top 91.7%  perplexity ratio 1.0292  (reading 104 tokens/s)
+
+== exact sums, long texts
+exact eval_c
+[3] KL 0.0204 +- 0.0019  same top 97.2%  perplexity ratio 1.0215  (reading 77 tokens/s)
+
+== on the version of 22:30
+new eval_d
+[8] KL 0.0263 +- 0.0014  same top 94.1%  perplexity ratio 1.0132  (reading 114 tokens/s)
+new eval_a
+[18] KL 0.0418 +- 0.0012  same top 91.7%  perplexity ratio 1.0292  (reading 112 tokens/s)
+new eval_c
+[3] KL 0.0204 +- 0.0019  same top 97.2%  perplexity ratio 1.0215  (reading 81 tokens/s)
+
+== stored text in 4 bits, eval_d (1 values, 2 values and keys, 4 both without rotation)
+KV4=0
+[8] KL 0.0260 +- 0.0014  same top 94.4%  perplexity ratio 1.0131  (reading 124 tokens/s)
+KV4=2
+[8] KL 0.0662 +- 0.0031  same top 90.1%  perplexity ratio 1.0448  (reading 124 tokens/s)
+KV4=1
+[8] KL 0.0383 +- 0.0022  same top 92.8%  perplexity ratio 1.0154  (reading 128 tokens/s)
+KV4=4
+[8] KL 0.0993 +- 0.0047  same top 88.4%  perplexity ratio 1.0640  (reading 121 tokens/s)
+exact
+[8] KL 0.0263 +- 0.0014  same top 94.1%  perplexity ratio 1.0132  (reading 115 tokens/s)
+
