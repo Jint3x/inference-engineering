@@ -1,0 +1,28 @@
+policy2_static 70, container of searcher 2, 2026-12-24, nothing else running.  Intel(R) Xeon(R) Processor @ 2.10GHz, model 207, stepping 2, 4 CPUs
+07:37:11 UTC
+208 wake-ups; slow because two of ours share a core: 21, slow for another reason: 177; not slow: 0.0 GB/s (0)
+own      nothing                          4 cases: 44.7 +- 2.8 GB/s, 0.0 naps
+own      two slowest in turns             5 cases: 49.7 +- 1.0 GB/s, 36.4 naps
+own      control: two fastest in turns    4 cases: 41.7 +- 2.4 GB/s, 44.0 naps
+own      control: all at once             4 cases: 40.0 +- 1.1 GB/s, 40.5 naps
+own      control: both slow at once       4 cases: 44.7 +- 2.1 GB/s, 44.2 naps
+foreign  nothing                         35 cases: 52.1 +- 0.3 GB/s, 0.0 naps
+foreign  two slowest in turns            36 cases: 48.5 +- 0.3 GB/s, 42.2 naps
+foreign  control: two fastest in turns   36 cases: 43.0 +- 1.0 GB/s, 43.9 naps
+foreign  control: all at once            35 cases: 40.4 +- 0.8 GB/s, 40.8 naps
+foreign  control: both slow at once      35 cases: 46.6 +- 0.6 GB/s, 39.5 naps
+exit 0
+07:38:21 UTC
+207 wake-ups; slow because two of ours share a core: 25, slow for another reason: 172; not slow: 53.7 GB/s (1)
+own      nothing                          5 cases: 45.0 +- 3.4 GB/s, 0.0 naps
+own      two slowest in turns             5 cases: 50.4 +- 0.6 GB/s, 42.6 naps
+own      control: two fastest in turns    5 cases: 41.1 +- 2.8 GB/s, 43.2 naps
+own      control: all at once             5 cases: 38.4 +- 2.4 GB/s, 40.0 naps
+own      control: both slow at once       5 cases: 47.2 +- 2.2 GB/s, 42.2 naps
+foreign  nothing                         34 cases: 51.6 +- 0.4 GB/s, 0.0 naps
+foreign  two slowest in turns            35 cases: 48.7 +- 0.4 GB/s, 41.5 naps
+foreign  control: two fastest in turns   35 cases: 44.6 +- 0.8 GB/s, 44.0 naps
+foreign  control: all at once            34 cases: 38.4 +- 1.0 GB/s, 40.8 naps
+foreign  control: both slow at once      34 cases: 44.9 +- 0.7 GB/s, 41.8 naps
+exit 0
+ 07:39:31 up 2 min,  0 user,  load average: 2.93, 1.28, 0.49

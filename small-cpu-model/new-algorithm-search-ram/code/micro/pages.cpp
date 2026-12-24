@@ -1,0 +1,12 @@
+// Do 2 MB pieces of memory differ in speed, and does the difference stay? One core reads 6 GB piece by piece, several rounds.
+#include "common.h"
+int main() { init((size_t) 6 << 30); const int N = SIZE >> 21, R = 7; std::vector<std::vector<float>> bw(R, std::vector<float>(N)), la(3, std::vector<float>(N)); pin(2);
+    for (int r = 0; r < R; r++) for (int i = 0; i < N; i++) { const char * p = buf + ((size_t) i << 21); const double t = now(); sink += read_all(p, 2 << 20, 2048); bw[r][i] = 2.097152e-3 / (now() - t); }
+    for (int r = 0; r < 3; r++) for (int i = 0; i < N; i++) { const char * p = buf + ((size_t) i << 21); uint64_t s = r * 999983 + i, x; const int n = 200; const double t = now(); for (int k = 0; k < n; k++) { s = s * 6364136223846793005ull + 1442695040888963407ull; x = *(const volatile uint64_t *) (p + ((s >> 40) & 32767) * 64); _mm_lfence(); s += x & 1; } la[r][i] = (now() - t) / n * 1e9; }
+    auto med = [&](auto & v, int i, int a, int b) { std::vector<float> x; for (int r = a; r < b; r++) x.push_back(v[r][i]); std::sort(x.begin(), x.end()); return x[x.size() / 2]; };
+    auto corr = [&](auto f, auto g) { double a = 0, b = 0, aa = 0, bb = 0, ab = 0; for (int i = 0; i < N; i++) { double x = f(i), y = g(i); a += x; b += y; aa += x * x; bb += y * y; ab += x * y; } return (ab - a * b / N) / std::sqrt((aa - a * a / N) * (bb - b * b / N)); };
+    std::vector<float> m; for (int i = 0; i < N; i++) m.push_back(med(bw, i, 0, R)); std::sort(m.begin(), m.end()); printf("read GB/s per piece (median of %d): 1%% %.1f 10%% %.1f 50%% %.1f 90%% %.1f 99%% %.1f\n", R, m[N / 100], m[N / 10], m[N / 2], m[N * 9 / 10], m[N * 99 / 100]);
+    printf("same piece, rounds 1-3 against 4-6: correlation %.2f\n", corr([&](int i) { return med(bw, i, 0, 3); }, [&](int i) { return med(bw, i, 3, 6); }));
+    std::vector<float> l; for (int i = 0; i < N; i++) l.push_back(med(la, i, 0, 3)); std::sort(l.begin(), l.end()); printf("latency ns per piece: 1%% %.0f 10%% %.0f 50%% %.0f 90%% %.0f 99%% %.0f, round 1 against 2 correlation %.2f, latency against speed %.2f\n", l[N / 100], l[N / 10], l[N / 2], l[N * 9 / 10], l[N * 99 / 100], corr([&](int i) { return la[0][i]; }, [&](int i) { return la[1][i]; }), corr([&](int i) { return med(la, i, 0, 3); }, [&](int i) { return med(bw, i, 0, R); }));
+    FILE * f = fopen("pages.txt", "w"); for (int i = 0; i < N; i++) fprintf(f, "%d %.2f %.1f\n", i, med(bw, i, 0, R), med(la, i, 0, 3)); fclose(f);
+}

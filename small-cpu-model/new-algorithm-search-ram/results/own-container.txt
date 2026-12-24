@@ -1,0 +1,43 @@
+All on the container of searcher 1, 2026-12-24, Intel Xeon 2.30 GHz, 4 CPUs, times in UTC. Unedited output.
+
+07:35 policy2 70
+1338 wake-ups; slow because two of ours share a core: 100, slow for another reason: 9; not slow: 62.2 GB/s (29)
+own      nothing                         20 cases: 49.2 +- 1.4 GB/s, 0.0 naps
+own      two slowest in turns            20 cases: 61.5 +- 0.4 GB/s, 7.7 naps
+own      control: two fastest in turns   20 cases: 48.1 +- 1.4 GB/s, 38.2 naps
+own      control: all at once            20 cases: 49.8 +- 2.0 GB/s, 33.8 naps
+own      control: both slow at once      20 cases: 56.6 +- 1.5 GB/s, 21.5 naps
+foreign  nothing                          1 cases: 48.6 +- 0.0 GB/s, 0.0 naps
+foreign  two slowest in turns             2 cases: 62.3 +- 0.3 GB/s, 3.5 naps
+foreign  control: two fastest in turns    2 cases: 59.3 +- 4.4 GB/s, 16.5 naps
+foreign  control: all at once             2 cases: 42.3 +- 11.3 GB/s, 39.0 naps
+foreign  control: both slow at once       2 cases: 47.7 +- 1.9 GB/s, 40.0 naps
+
+07:18 answer, 75 s, 6 passes of 5 words, waits of 10 ms
+757 waits of 10 ms, 155 ended with a shared core (20.5 %)
+nothing  answer of 6 passes: started apart 328.8 ms (8), started shared 447.9 +- 3.3 ms (78), of that first pass 75.0, tests and naps 0.06, not apart after the tries 78
+repair   answer of 6 passes: started apart 324.9 ms (8), started shared 353.4 +- 4.1 ms (77), of that first pass 67.5, tests and naps 3.23, not apart after the tries 31
+
+07:20 answer, 85 s, 24 passes
+648 waits of 10 ms, 37 ended with a shared core (5.7 %)
+nothing  answer of 24 passes: started apart 1333.8 ms (8), started shared 1739.8 +- 40.7 ms (19), of that first pass 77.3, tests and naps 0.05, not apart after the tries 19
+repair   answer of 24 passes: started apart 1346.2 ms (8), started shared 1368.5 +- 27.1 ms (18), of that first pass 63.7, tests and naps 2.15, not apart after the tries 4
+
+07:27 answer, 55 s, 6 passes
+347 waits of 10 ms, 126 ended with a shared core (36.3 %)
+nothing  answer of 6 passes: started apart 340.5 ms (3), started shared 451.7 +- 2.8 ms (63), of that first pass 74.8, tests and naps 0.06, not apart after the tries 63
+repair   answer of 6 passes: started apart 341.8 ms (2), started shared 343.2 +- 3.9 ms (63), of that first pass 62.3, tests and naps 2.55, not apart after the tries 12
+
+07:24 shared, real answers of 64 words, only waits that end on a shared core
+371 waits of 20 ms, 47 ended on a shared core (12.7 %)
+started apart , nothing:   3 answers, reading 228 ms, writing 963 +- 158 ms, 66.4 tokens/s, 49.8 ms per pass
+started apart , repair :   2 answers, reading 231 ms, writing 861 +- 111 ms, 74.3 tokens/s, 55.6 ms per pass
+started shared, nothing:  24 answers, reading 365 ms, writing 1356 +- 97 ms, 47.2 tokens/s, 56.5 ms per pass
+started shared, repair :  23 answers, reading 323 ms, writing 1038 +- 60 ms, 61.7 tokens/s, 50.6 ms per pass
+
+07:31 shared with ALL=1: every answer counts
+68 waits of 50 ms, 12 ended on a shared core (17.6 %)
+same prompt, nothing minus repair: 48 +- 29 ms (34 pairs)
+07:33 the same
+72 waits of 50 ms, 6 ended on a shared core (8.3 %)
+same prompt, nothing minus repair: 8 +- 16 ms (36 pairs)

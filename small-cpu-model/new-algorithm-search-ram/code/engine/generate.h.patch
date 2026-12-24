@@ -1,0 +1,36 @@
+--- eng/generate.h
++++ fix/generate.h
+@@ -2,6 +2,7 @@
+ #pragma once
+ #include "draft.h"
+ #include "reader.h"
++#include "unshare.h"
+ #include <functional>
+ #include <memory>
+ 
+@@ -41,6 +42,7 @@
+     static constexpr int FAST_FROM = 48;   // shorter pieces are read by the normal path
+     bool copy = true; int most = Draft::BLOCK; double other_s = 0; std::function<void(int pos)> between;   // between: called before each pass, for measurements. Its time does not count
+ 
++    Unshare apart;
+     Generator(Engine & e_, Draft * d_, bool fast_reader = true) : e(e_), d(d_) {
+         if (fast_reader && e.store.K) fast.reset(new Reader(e)); z = (float *) big_alloc((size_t) VOCAB * 4 * (Pace::MOST + 1)); tapped = (float *) big_alloc((size_t) Reader::MOST * Engine::TAPS * D * 4); e.margin = 14;
+     }
+@@ -48,7 +50,7 @@
+ 
+     // Reads the prompt, except for the beginning that is already stored. Leaves the scores of the next word in z.
+     bool read(const std::vector<int32_t> & p) {
+-        if (p.empty() || (int) p.size() + Pace::MOST + 1 >= e.max_ctx) return false; const double t0 = now(); if (room) swap_for(p); size_t same = 0; while (same < have.size() && same + 1 < p.size() && have[same] == p[same]) same++;
++        if (p.empty() || (int) p.size() + Pace::MOST + 1 >= e.max_ctx) return false; const double t0 = now(); apart.start(e.pool); if (room) swap_for(p); size_t same = 0; while (same < have.size() && same + 1 < p.size() && have[same] == p[same]) same++;
+         stats = Stats(); stats.prompt = p.size(); stats.reused = same; have.resize(same); const float * last = nullptr;
+         for (int i = same, n = p.size(); i < n;) {
+             const int left = n - i; if (fast && left >= FAST_FROM) { const int m = std::min(left, Reader::MOST); fast->forward(&p[i], m, i, d ? tapped : nullptr, true); if (d) for (int k = 0; k < m; k += MAX_BATCH) d->feed(std::min(MAX_BATCH, m - k), i + k, k, tapped); last = fast->xn; i += m; }
+@@ -67,7 +69,7 @@
+             n = std::min(n, most_new - stats.answer); const double tb = now(); e.forward(b, n + 1, pos); e.logits(e.hidden, n + 1, z); const double tc = now(); stats.passes++; stats.guesses += n; int k = 0;
+             while (true) { next = pick(z + (size_t) k * VOCAB); if (k == n || next != b[k + 1]) break; k++; stats.answer++; if (!say(next)) { go = false; break; } look.push(next); }
+             if (copying) { look.seen(was, n, k); stats.copied += k; } have.insert(have.end(), b, b + k + 1); if (d) d->hear(b, k + 1);
+-            const double tf = now(); if (d) d->feed(k + 1, pos); pace.seen(n + 1, pos, k + 1, 1e3 * (tc - tb), drafting ? 1e3 * (td + now() - tf) : 0);
++            const double tf = now(); if (d) d->feed(k + 1, pos); pace.seen(n + 1, pos, k + 1, 1e3 * (tc - tb), drafting ? 1e3 * (td + now() - tf) : 0); apart.pass(e.pool);
+         }
+         stats.answer_s = now() - t0 - other_s;
+     }

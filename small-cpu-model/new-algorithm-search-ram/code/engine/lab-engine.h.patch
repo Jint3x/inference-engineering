@@ -1,0 +1,130 @@
+--- eng/engine.h
++++ lab/engine.h
+@@ -2,6 +2,7 @@
+ #pragma once
+ #include "attend.h"
+ #include <algorithm>
++#include <mutex>
+ #include <array>
+ #include <atomic>
+ #include <functional>
+@@ -54,6 +55,9 @@
+ // Which stored width each part uses: "attn,kv,out,exp,down,shared,dense,head"
+ struct Widths { int b[8] = {4, 4, 4, 4, 4, 4, 4, 4}; Widths() {} explicit Widths(const char * s) { for (int i = 0; i < 8 && s; i++) { b[i] = atoi(s); s = strchr(s, ','); if (s) s++; } } };
+ 
++inline double PH[4][16]; inline long PN[17]; inline double PT[17]; inline thread_local uint64_t ph_last; inline int ph_on = 1;
++static inline __attribute__((always_inline)) void ph(int t, int k) { const uint64_t c = __rdtsc(); PH[t][k] += c - ph_last; ph_last = c; }
++struct UnitDump { std::vector<float> g, h, w; std::vector<int> key; std::mutex mu; bool on = false; }; inline UnitDump units; inline thread_local int unit_key = 0;
+ struct Engine {
+     Pool pool; const int T; std::vector<Layer> layers; Mat head; Rough rough; const uint16_t * exact = nullptr; int exact_words = 4096; const float * final_norm; struct { const uint16_t * p = nullptr; const uint16_t * data() const { return p; } } embed; int max_ctx;
+     // Keys: per layer and key head, blocks of 16 positions, 4 groups of 32 dims, 8 vectors [16 positions][4 dims] as unsigned bytes. Values: 128 bytes per position.
+@@ -246,13 +250,13 @@
+     struct alignas(64) OutputMarks { uint32_t turn, words; } out_mark[64];
+     void plan_output(int t) { if (!rough.dims) return; const int a = rough.dims * t / T, b = rough.dims * (t + 1) / T, c = VOCAB / 16 * t / T, d = VOCAB / 16 * (t + 1) / T; out_mark[t].turn = tape.push(rough.turn + (size_t) a * D, (size_t) (b - a) * D * 2); out_mark[t].words = tape.push(rough.data + rough.block * c, rough.block * (d - c)); }
+     void attention(int t, int l, int M, int pos) {
+-        const Layer & L = layers[l]; const Marks & mk = mark[l & 1][t]; const XQ<D> * px[MAX_BATCH]; float * py[MAX_BATCH]; inputs(t, M, L.norm1, px, nullptr);
++        const Layer & L = layers[l]; const Marks & mk = mark[l & 1][t]; const XQ<D> * px[MAX_BATCH]; float * py[MAX_BATCH]; ph(t,0); inputs(t, M, L.norm1, px, nullptr); ph(t,1);
+         tape.here(mk.kv); { const int s = 16 * t / T * 2, n = 16 * (t + 1) / T * 2 - s; for (int m = 0; m < M; m++) py[m] = kvb + (size_t) m * 2 * KD + s * 16;
+             #define F(b) strips_mul<b, D>(L.kv.data + L.kv.block * s, L.kv.block, n, L.kv.lut, L.kv.base, px, M, py)
+             BY_BITS(L.kv.bits, F)
+             #undef F
+         }
+-        const int h0 = HEADS * t / T, h1 = HEADS * (t + 1) / T; tape.here(mk.q);
++        ph(t,2); const int h0 = HEADS * t / T, h1 = HEADS * (t + 1) / T; tape.here(mk.q);
+         for (int u0, u1; take(share_q, t, 1, u0, u1);) for (int u = u0; u < u1; u++) {   // half a head: 8 strips of the query, or of the gate
+             for (int m = 0; m < M; m++) py[m] = qg + (size_t) m * 2 * QD + u * HD;
+             #define F(b) strips_mul<b, D>(L.q_gate.data + L.q_gate.block * 8 * u, L.q_gate.block, 8, L.q_gate.lut, L.q_gate.base, px, M, py)
+@@ -260,12 +264,12 @@
+             #undef F
+             if (u % 2 == 0) for (int m = 0; m < M; m++) rope(qg + (size_t) m * 2 * QD + u * HD, pos + m);
+         }
+-        pool.barrier();
++        ph(t,3); pool.barrier(); ph(t,0);
+         for (int m = M * t / T; m < M * (t + 1) / T; m++) store_kv(l, pos + m, kvb + (size_t) m * 2 * KD);
+         pool.barrier();
+-        const bool split = store.K || M <= 8;   // few tokens: every thread takes a range of earlier positions. Many: every thread takes some tokens.
++        ph(t,4); const bool split = store.K || M <= 8;   // few tokens: every thread takes a range of earlier positions. Many: every thread takes some tokens.
+         if (split) {
+-            if (store.K) look_together(t, l, M, [&](int m) { return pos + m + 1; });
++            if (store.K) { look_together(t, l, M, [&](int m) { return pos + m + 1; }); ph(t,5); }
+             else for (int m = 0; m < M; m++) { const int n = pos + m + 1, blocks = (n + 15) / 16, a = blocks * t / T * 16, b = std::min(n, blocks * (t + 1) / T * 16); for (int h = 0; h < KVH; h++) look_back(l, h, qg + (size_t) m * 2 * QD, a, b, part[t][m]); }
+             pool.barrier();
+         }
+@@ -276,8 +280,8 @@
+         }
+         float * a = acc[t]; memset(a, 0, (size_t) M * D * 4); for (int m = 0; m < M; m++) py[m] = a + (size_t) m * D;
+         if (split) { share_o.give(t, T, QD / G); pool.barrier(); }   // heads are merged by now
+-        tape.here(mk.out); for (int g0, g1; take(share_o, t, 2, g0, g1);) project(L.out, g0, g1, M, py);
+-        pool.barrier(); reduce(t, M); pool.barrier();
++        ph(t,6); tape.here(mk.out); for (int g0, g1; take(share_o, t, 2, g0, g1);) project(L.out, g0, g1, M, py);
++        ph(t,7); pool.barrier(); ph(t,0); reduce(t, M); pool.barrier(); ph(t,8);
+     }
+     static void finish(float * o, float scale, const float * gate) { const __m512 f = _mm512_set1_ps(scale); for (int i = 0; i < HD; i += 16) { __m512 v = _mm512_mul_ps(_mm512_load_ps(o + i), f); if (gate) v = _mm512_mul_ps(v, sigmoid_ps(_mm512_loadu_ps(gate + i))); _mm512_store_ps(o + i, v); } }
+     void merge(int m, int h, const float * gate) {   // one head's result from the threads' ranges of positions
+@@ -302,6 +306,7 @@
+             BY_BITS(e.gate_up.bits, F)
+             #undef F
+         p += 4 * e.gate_up.block; }
++        if (units.on && w) { std::lock_guard<std::mutex> lock(units.mu); for (int m = 0; m < M; m++) { units.key.push_back(unit_key); units.key.push_back(s); units.key.push_back((int) ((const float *) out[m] - acc_of()) / D); units.w.push_back(w[m]); units.g.insert(units.g.end(), h[m], h[m] + 32); units.h.insert(units.h.end(), h[m] + 32, h[m] + 64); } }
+         alignas(64) int8_t gq[MAX_BATCH][32]; GroupX gx[MAX_BATCH];
+         for (int m = 0; m < M; m++) { for (int k = 0; k < 32; k += 16) { const __m512 g = _mm512_load_ps(h[m] + k); _mm512_store_ps(h[m] + k, _mm512_mul_ps(_mm512_mul_ps(g, sigmoid_ps(g)), _mm512_load_ps(h[m] + 32 + k))); } quantize_group(h[m], w ? w[m] : 1, gq[m], gx[m].scale, gx[m].off); gx[m].q = gq[m]; }
+         #define F(b) column_mul<b>(p, e.down.lut, e.down.base, D / 16, gx, M, out)
+@@ -325,6 +330,9 @@
+                 #undef F
+             } }
+     }
++    std::function<void(int, int, const float *)> see;   // layer, words, normalized input of the experts
++    float * gate_dump = nullptr; int gate_at = 0, gate_n = 0;
++    const float * acc_of() const { return acc[my_t]; } static inline thread_local int my_t = 0;
+     float drop = 0;   // leaves out a token's weakest experts while their weights add up to less than this share
+     int choose(const float * s, const float * bias, int * id, float * w) const {
+         float p[EXPERTS], q[EXPERTS]; for (int e = 0; e < EXPERTS; e++) p[e] = q[e] = s[e] + bias[e];
+@@ -337,15 +345,15 @@
+     }
+     void ffn(int t, int l, int M, int pos) {
+         const Layer & L = layers[l]; const XQ<D> * px[MAX_BATCH]; float * py[MAX_BATCH]; alignas(64) static thread_local float mine[D]; float * xn = M == 1 ? mine : hidden; inputs(t, M, L.norm2, px, xn);
+-        float * a = acc[t]; memset(a, 0, (size_t) M * D * 4); for (int m = 0; m < M; m++) py[m] = a + (size_t) m * D;
++        ph(t,1); float * a = acc[t]; memset(a, 0, (size_t) M * D * 4); for (int m = 0; m < M; m++) py[m] = a + (size_t) m * D;
+         const Marks & mk = mark[l & 1][t]; auto shared = [&] { tape.here(mk.shared); for (int s = L.shared.n * t / T; s < L.shared.n * (t + 1) / T; s++) slice(L.shared, s, px, nullptr, M, py); };
+         if (l == 0) { plan(t, l + 1, M, pos); shared(); }
+         else {
+-            tape.here(mk.route); routes(t, l, M, xn); share_f.give(t, T, TOPK * (EH / G)); pool.barrier();
++            tape.here(mk.route); routes(t, l, M, xn); ph(t,9); share_f.give(t, T, TOPK * (EH / G)); pool.barrier(); ph(t,0);
+             if (M == 1) {
+                 int id[TOPK]; float w[TOPK]; const int n = choose(route, L.bias, id, w), per = EH / G; if (t == 0) used_experts += n;
+                 const uint32_t first = tape.tail; if (!tape.off) for (int i = TOPK * per * t / T, z = TOPK * per * (t + 1) / T; i < z;) { const int e = i / per, j = std::min(z, (e + 1) * per); if (e < n) { const Mlp & E = L.experts[id[e]]; tape.push(E.slices + E.slice * (i % per), E.slice * (j - i)); } i = j; }
+-                plan(t, l + 1, M, pos); shared(); tape.here(first);
++                plan(t, l + 1, M, pos); ph(t,10); shared(); ph(t,11); tape.here(first);
+                 for (int i0, i1; take(share_f, t, 2, i0, i1);) for (int i = i0; i < i1; i++) { const int e = i / per; if (e >= n) continue; slice(L.experts[id[e]], i % per, px, &w[e], 1, py); }
+             } else {
+                 struct Choice { int n, id[TOPK]; float w[TOPK]; }; static Choice chosen[MAX_BATCH]; for (int m = M * t / T; m < M * (t + 1) / T; m++) chosen[m].n = choose(route + (size_t) m * EXPERTS, L.bias, chosen[m].id, chosen[m].w);
+@@ -353,23 +361,25 @@
+                 if (t == 0) {
+                     int count[EXPERTS] = {}, at[EXPERTS]; for (int m = 0; m < M; m++) for (int i = 0; i < chosen[m].n; i++) count[chosen[m].id[i]]++;
+                     tok_lists.resize(MAX_BATCH * TOPK); w_lists.resize(MAX_BATCH * TOPK); tasks.clear(); for (int e = 0, s = 0; e < EXPERTS; e++) { at[e] = s; if (count[e]) tasks.push_back({e, count[e], tok_lists.data() + s, w_lists.data() + s}); s += count[e]; }
++                    if (see) see(l, M, xn);
++                    if (gate_dump) for (int m = 0; m < M; m++) for (int i = 0; i < chosen[m].n; i++) gate_dump[((size_t) l * gate_n + gate_at + m) * EXPERTS + chosen[m].id[i]] = chosen[m].w[i];
+                     for (int m = 0; m < M; m++) for (int i = 0; i < chosen[m].n; i++) { const int k = at[chosen[m].id[i]]++; tok_lists[k] = m; w_lists[k] = chosen[m].w[i]; }
+                     for (int k = 0; k < T; k++) share_f.give(k, T, tasks.size() * (EH / G / 2));
+                 }
+                 pool.barrier(); const int per = EH / G, step = 2, chunks = per / step, total = tasks.size() * chunks;
+                 const uint32_t first = tape.tail; if (!tape.off) for (int i = total * t / T, z = total * (t + 1) / T; i < z;) { const int k = i / chunks, j = std::min(z, (k + 1) * chunks); const Mlp & E = L.experts[tasks[k].e]; tape.push(E.slices + E.slice * (i % chunks * step), E.slice * (j - i) * step); i = j; }
+-                plan(t, l + 1, M, pos); shared(); tape.here(first);
++                plan(t, l + 1, M, pos); ph(t,10); shared(); ph(t,11); tape.here(first);
+                 for (int i, i1; take(share_f, t, 1, i, i1);) { const int k = i / chunks; const int s0 = (i % chunks) * step;
+-                    const Task & q = tasks[k]; const XQ<D> * qx[MAX_BATCH]; float * qy[MAX_BATCH]; for (int j = 0; j < q.n; j++) { qx[j] = px[q.tok[j]]; qy[j] = py[q.tok[j]]; } for (int s = s0; s < s0 + step; s++) slice(L.experts[q.e], s, qx, q.w, q.n, qy); }
++                    const Task & q = tasks[k]; const XQ<D> * qx[MAX_BATCH]; float * qy[MAX_BATCH]; for (int j = 0; j < q.n; j++) { qx[j] = px[q.tok[j]]; qy[j] = py[q.tok[j]]; } for (int s = s0; s < s0 + step; s++) { my_t = t; unit_key = l * EXPERTS + q.e; slice(L.experts[q.e], s, qx, q.w, q.n, qy); } if (t == 1) { const uint64_t c = __rdtsc(); PT[std::min(q.n,16)] += c - ph_last; PN[std::min(q.n,16)]++; } ph(t,12); }
+             }
+         }
+-        pool.barrier(); reduce(t, M); share_q.give(t, T, 2 * HEADS); pool.barrier();   // the queries of the next layer
++        ph(t,12); pool.barrier(); ph(t,0); reduce(t, M); share_q.give(t, T, 2 * HEADS); pool.barrier(); ph(t,8);   // the queries of the next layer
+     }
+     // Runs M tokens at positions pos.. and leaves the normalized final states in `hidden`
+     void forward(const int32_t * tok, int M, int pos) {
+         for (int m = 0; m < M; m++) { const uint16_t * e = embed.data() + (size_t) tok[m] * D; for (int i = 0; i < D; i += 16) _mm512_store_ps(x + (size_t) m * D + i, _mm512_castsi512_ps(_mm512_slli_epi32(_mm512_cvtepu16_epi32(_mm256_loadu_si256((const __m256i *) (e + i))), 16))); }
+         for (int t = 0; t < T; t++) share_q.give(t, T, 2 * HEADS);
+-        pool.run([&](int t) { auto now = [] { timespec s; clock_gettime(CLOCK_MONOTONIC, &s); return s.tv_sec + 1e-9 * s.tv_nsec; }; double c = now(); tape.clear(); plan(t, 0, M, pos);
++        pool.run([&](int t) { auto now = [] { timespec s; clock_gettime(CLOCK_MONOTONIC, &s); return s.tv_sec + 1e-9 * s.tv_nsec; }; double c = now(); tape.clear(); ph_last = __rdtsc(); plan(t, 0, M, pos);
+             for (int l = 0; l < n_layers; l++) { attention(t, l, M, pos); if (t == 0) { double d = now(); timer[0] += d - c; c = d; } ffn(t, l, M, pos); for (int k = 0; k < TAPS; k++) if (taps[k] == l) for (int m = M * t / T; m < M * (t + 1) / T; m++) memcpy(tapped + ((size_t) m * TAPS + k) * D, x + (size_t) m * D, D * 4); if (t == 0) { double d = now(); timer[1] += d - c; c = d; } } });
+         for (int m = 0; m < M; m++) norm(x + (size_t) m * D, final_norm, hidden + (size_t) m * D);
+     }

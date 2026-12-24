@@ -1,0 +1,27 @@
+--- eng/tape.h
++++ lab/tape.h
+@@ -3,9 +3,12 @@
+ #pragma once
+ #include <cstddef>
+ #include <cstdint>
++#include <algorithm>
++#include <x86intrin.h>
+ #include <immintrin.h>
+ 
+ inline int TAPE = 1, TAPE_MOST = 256, TAPE_NEAR = 2048, TAPE_IDLE = 2048;   // on; most lines ahead of the work in memory-bound and in computing stretches; bytes of the near fetch
++inline int PACE = 0;
+ struct Tape {
+     struct Run { const char * a, * b; uint64_t at; }; static constexpr int ROOM = 1024; Run run[ROOM];
+     uint32_t head = 0, tail = 0; const char * p = nullptr, * e = nullptr; uint64_t issued = 0, used = 0, end = 0; bool off = true;   // counted in lines since the start of the tape
+@@ -16,7 +19,10 @@
+     inline __attribute__((always_inline)) void go(int n) {
+         while (n > 0) { if (p >= e) { if (head == tail) return; const Run & r = run[head++ % ROOM]; p = r.a; e = r.b; continue; } _mm_prefetch(p, _MM_HINT_T1); p += 64; issued++; n--; }
+     }
+-    inline __attribute__((always_inline)) void tick(int lines) { if (off) return; used += lines; const int64_t lead = (int64_t) (issued - used); if (lead < TAPE_MOST) go(lead < 128 ? 2 * lines + 2 : lines + 1); }
++    inline __attribute__((always_inline)) void tick(int lines) { if (off) return; if (PACE) { paced(lines); return; } used += lines; const int64_t lead = (int64_t) (issued - used); if (lead < TAPE_MOST) go(lead < 128 ? 2 * lines + 2 : lines + 1); }
++    // paced: lines are asked for by the clock, at PACE lines per 1,024 ticks, never more than TAPE_MOST ahead of the work
++    uint64_t clock = 0, credit = 0; int behind = 0;
++    inline __attribute__((always_inline)) void paced(int lines) { used += lines; const uint64_t c = __rdtsc(); uint64_t d = c - clock; clock = c; if (d > 4096) d = 4096; credit += d * PACE; int n = credit >> 10; const int64_t lead = (int64_t) (issued - used); if (n > 16) n = 16; credit = std::min<uint64_t>(credit - ((uint64_t) n << 10), 16 << 10); if (lead + n > TAPE_MOST) n = TAPE_MOST - lead; if (n > 0) go(n); }
+     inline void idle(int lines) { if (off) return; if ((int64_t) (issued - used) < TAPE_IDLE) go(lines); }
+ };
+ inline thread_local Tape tape;

@@ -1,0 +1,11 @@
+// Are our 2 MB pages really 2 MB for the hardware? Latency of a cold line after touching nothing, the same 4 KB, another 4 KB of the same 2 MB. Then: does touching pages ahead speed up a stream?
+#include "common.h"
+#include <x86intrin.h>
+static double GHZ; static inline double line_ns(const char * p) { unsigned a; _mm_mfence(); _mm_lfence(); const uint64_t t = __rdtscp(&a); _mm_lfence(); (void) *(const volatile char *) p; _mm_lfence(); return (__rdtscp(&a) - t) / GHZ; }
+static uint64_t stream(const char * p, size_t n, int pages, bool sw) { __m512i s = _mm512_setzero_si512(); for (size_t i = 0; i < n; i += 256) { if (pages && (i & 4095) == 0) _mm_prefetch(p + i + pages * 4096, _MM_HINT_T1); if (sw) for (int k = 0; k < 256; k += 64) _mm_prefetch(p + i + k + 3072, _MM_HINT_T1); for (int k = 0; k < 256; k += 64) s = _mm512_xor_si512(s, _mm512_load_si512(p + i + k)); } return _mm512_reduce_add_epi64(s); }
+int main() {
+    init((size_t) 6 << 30); pin(1); { const uint64_t a = __rdtsc(); const double t = now(); while (now() - t < 0.05); GHZ = (__rdtsc() - a) / 0.05 / 1e9; } uint64_t x = 7; auto rnd = [&] { x = x * 6364136223846793005ull + 1442695040888963407ull; return x >> 20; };
+    const char * name[] = {"nothing touched before", "same 4 KB touched", "other 4 KB of the 2 MB touched"}; std::vector<float> v[3]; for (int i = 0; i < 60000; i++) { const int m = i % 3; const char * q = buf + rnd() % (SIZE / 64) * 64; if (m == 1) (void) *(const volatile char *) ((uintptr_t) q ^ 2048); if (m == 2) (void) *(const volatile char *) ((uintptr_t) q ^ (512 << 10)); v[m].push_back(line_ns(q)); }
+    for (int m = 0; m < 3; m++) { std::sort(v[m].begin(), v[m].end()); printf("%-32s median %.0f ns, 90 %% %.0f\n", name[m], v[m][v[m].size() / 2], v[m][v[m].size() * 9 / 10]); }
+    for (bool sw : {false, true}) for (int rep = 0; rep < 2; rep++) for (int pg : {0, 1, 2, 4, 8, 16}) { double el[4]; std::atomic<int> r{0}; static size_t at = 0; at = (at + (100 << 20)) % ((size_t) 1300 << 20); par(4, [&](int c) { const char * p = buf + ((size_t) 1500 << 20) * c + at; r++; while (r < 4); const double t = now(); sink += stream(p, 200 << 20, pg, sw); el[c] = now() - t; }); double b = 0; for (double e : el) b += 0.2097152 / e; printf("%s, page touched %2d ahead: %.1f GB/s\n", sw ? "own fetches" : "hardware only", pg, b); }
+}

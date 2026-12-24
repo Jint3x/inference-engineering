@@ -58,6 +58,8 @@ MiniCPM5 was chosen on 2026-12-23 for further work, and CPU experiments moved fr
   but exact changes that make short tool results read about a third faster
 - `new-algorithm-search-ssd/`: search for an unpublished algorithm on the way from the SSD to memory. None found in nine ideas, but after a container wakes,
   writing the model file again makes reading it about 4 times faster
+- `new-algorithm-search-ram/`: search for an unpublished algorithm between RAM and CPU. Thirteen ideas, one not found elsewhere: threads nap in turns until no two share a physical core.
+  It brings back about 30 % in answers that are hit, on one of three containers
 - `streaming-from-ram/`: can weights reach the CPU faster by order, placement or parallel reads? Hardly, each core gets about 15 GB/s in any order.
 - `streaming-from-ssd/`: how fast the model gets from the SSD into memory. Loading takes 3 instead of 16 seconds with a file in the memory layout and parallel
   direct reads, and what it would cost to keep only half of the experts in memory
