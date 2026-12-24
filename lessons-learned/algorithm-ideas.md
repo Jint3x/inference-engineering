@@ -55,7 +55,8 @@ ideas could work better, such as on GPUs. The logs are in project storage, `smal
 | S3-11: repair only the choice of experts | 29% of the loss goes through that choice, but the one cheap repair reads 14% more to win 5% | failed |
 | S3-12: place weights by address so that the stream can't push the fixed ones out of the shared cache | the fixed part still came back at the speed of memory. The cache doesn't follow the address bits we control | failed |
 | S3-13: read all weights coarsely, then more bits for the rows that matter | with a first look at 2 bits, about 2.3 bits per expert weight lost nothing (KL 0.0447 against 0.0453). That is a simulation, and layers of bits cost about 0.7 bits more in a real file | published. Still the best lead for the engine. Build a real file and repeat the test first |
-| S3-14: S3-4 with coarse reading only where the next word is clear | the clean-up reads as much as the coarse words save | failed on paper. On two GPUs one could write while the other cleans up, which was not found as a whole and is not tested |
+| S3-14: S3-4 with coarse reading only where the next word is clear | the clean-up reads as much as the coarse words save | failed on paper |
+| S3-4 on two devices: one writes with 4 bits, the other rereads each finished block with a 6-bit copy and repairs its keys and values | simulated: 28 to 39% less loss in three long agent runs, 19% in short texts. It doesn't grow with the length. A 3-bit writer with repair stays worse than plain 4 bits | **works, but other uses are better.** About 0.4 more bits per weight should give the same (interpolated), and the same copy used to check guessed words would give 85% less loss for some speed. Not found as a whole. [Test][clean] |
 | S3-15: keep the rounding errors in the extra layers of bits and multiply them with the unpredictable part of the input | works, 0.10 to 0.15 bits better than plain layers, about 1% of a pass | too small. Known in audio coding, not found for model weights |
 
 ## What the searches teach
@@ -68,6 +69,8 @@ About the model and the machine:
 - **There is no spare time for work per line.** A core that streams has about 1 microsecond left per 1,632 lines. One more instruction per line
   halved the speed in two separate tests.
 - **The past must be accurate.** S1-9 and S3-4 both showed that words written with fewer bits hurt later words more than themselves.
+- **Errors in the past hurt, but don't add up with length.** The same 2,048 words had a KL of 0.038 after 10,000 words of history and 0.042 after 2,000.
+  **Measured once**, on three agent runs with given words.
 - **Plain sequential reading is already the best order.** A new layout has to keep long runs.
 - **What is left:** a better overlap of reading and computing (6 to 13% at most), more words per pass, or a model that doesn't fit in memory.
 
@@ -104,3 +107,4 @@ About searching:
 [s2]: https://github.com/Jint3x/inference-engineering/blob/c124a92/small-cpu-model/new-algorithm-search-ssd/README.md
 [s3]: https://github.com/Jint3x/inference-engineering/blob/d8d1896/small-cpu-model/new-algorithm-search-format/README.md
 [s1]: https://github.com/Jint3x/inference-engineering/blob/3bb9487/small-cpu-model/new-algorithm-search-ram/README.md
+[clean]: https://github.com/Jint3x/inference-engineering/blob/15a8d77/small-cpu-model/cleaner-test/README.md
