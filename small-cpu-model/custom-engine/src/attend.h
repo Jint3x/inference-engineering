@@ -1,5 +1,6 @@
 // Attention over earlier words with the CPU's matrix unit (AMX with BF16). Keys and values are stored as tiles. All words of a
 // pass go through the same stretch of positions together, so the stretch is read from memory once and then stays in the L2 cache.
+// 8 instead of 16 bits per number would make a pass 2 to 4 % faster after 14,000 words, but raises the loss (KL) by 0.0005 to 0.001, mostly through the keys.
 #pragma once
 #include "kernels.h"
 #include "model.h"
@@ -35,7 +36,7 @@ struct Store {
     // Keys: 16 positions x 32 dims per tile [16 pairs of dims][16 positions][2]. Values: 32 positions x 16 dims [16 pairs of positions][16 dims][2].
     const uint16_t * keys(int l, int h, int p) const { return K + ((size_t) (l * KVH + h) * ctx + p) * HD; }
     const uint16_t * values(int l, int h, int p) const { return V + ((size_t) (l * KVH + h) * ctx + p) * HD; }
-    static size_t bytes(int layers, int ctx) { return (size_t) layers * KVH * ctx * HD * 2; }
+    template <class Alloc> void allocate(int layers, int positions, Alloc get) { ctx = positions; const size_t n = (size_t) layers * KVH * ctx * HD * 2; K = (uint16_t *) get(n); V = (uint16_t *) get(n); }
 
     void put(int l, int h, int p, const float * k, const float * v) {
         uint16_t * a = (uint16_t *) keys(l, h, p / 16 * 16), * b = (uint16_t *) values(l, h, p / 32 * 32); alignas(64) uint16_t kb[HD], vb[HD];
@@ -58,11 +59,13 @@ struct Store {
         for (int c = from; c < to; c += STRETCH) {
             const int size = std::min(STRETCH, to - c), kb = (size + 15) / 16, vb = (size + 31) / 32; const uint16_t * k = keys(l, h, c), * v = values(l, h, c);
             // tiles: 0, 1 word m with key blocks b, b + 1; 2, 3 word m + 1; 4, 5 the words; 6, 7 the keys
-            for (int b = 0; b < kb; b += 2) for (int m = 0; m < M; m += 2) { const int o = m + 1 < M ? m + 1 : m; const uint16_t * k0 = k + (size_t) b * 16 * HD, * k1 = k0 + 16 * HD;
+            for (int b = 0; b < kb; b += 2) for (int m = 0; m < M; m += 2) { const int o = m + 1 < M ? m + 1 : m; const uint16_t * k0 = k + (size_t) b * 16 * HD, * k1 = k0 + 16 * HD, * v0 = v + (size_t) b * 16 * HD;
                 _tile_zero(0); _tile_zero(1); _tile_zero(2); _tile_zero(3);
-                for (int g = 0; g < 4; g++) { _tile_loadd(4, q[m][g], 64); _tile_loadd(6, k0 + g * 512, 64); _tile_loadd(7, k1 + g * 512, 64); _tile_dpbf16ps(0, 4, 6); _tile_dpbf16ps(1, 4, 7); if (o > m) { _tile_loadd(5, q[o][g], 64); _tile_dpbf16ps(2, 5, 6); _tile_dpbf16ps(3, 5, 7); } }
+                for (int g = 0; g < 4; g++) {
+                    if (m == 0) for (int i = g * 512; i < (g + 1) * 512; i += 32) { _mm_prefetch((const char *) (k0 + 32 * HD + i), _MM_HINT_T0); _mm_prefetch((const char *) (k1 + 32 * HD + i), _MM_HINT_T0); _mm_prefetch((const char *) (v0 + 2 * i), _MM_HINT_T1); _mm_prefetch((const char *) (v0 + 2 * i + 32), _MM_HINT_T1); }   // the next keys, and the values that belong to these
+                    _tile_loadd(4, q[m][g], 64); _tile_loadd(6, k0 + g * 512, 64); _tile_loadd(7, k1 + g * 512, 64); _tile_dpbf16ps(0, 4, 6); _tile_dpbf16ps(1, 4, 7); if (o > m) { _tile_loadd(5, q[o][g], 64); _tile_dpbf16ps(2, 5, 6); _tile_dpbf16ps(3, 5, 7); } }
                 _tile_stored(0, S[m][0] + b * 16, STRETCH * 4); _tile_stored(1, S[m][0] + b * 16 + 16, STRETCH * 4); if (o > m) { _tile_stored(2, S[o][0] + b * 16, STRETCH * 4); _tile_stored(3, S[o][0] + b * 16 + 16, STRETCH * 4); } }
-            for (int m = 0; m < M; m++) { const int seen = std::min(size, n[m] - c); if (seen <= 0) { memset(W[m], 0, sizeof W[m]); continue; } const int full = seen / 16; const __mmask16 rest = (1u << seen % 16) - 1;
+            for (int m = 0; m < M; m++) { tape.idle(32); const int seen = std::min(size, n[m] - c); if (seen <= 0) { memset(W[m], 0, sizeof W[m]); continue; } const int full = seen / 16; const __mmask16 rest = (1u << seen % 16) - 1;
                 for (int i = 0; i < Q; i++) { const float * s = S[m][i]; uint16_t * w = W[m][i]; float & top = P[m]->max[h * Q + i], & all = P[m]->sum[h * Q + i];
                     __m512 mx = _mm512_set1_ps(-INFINITY); for (int b = 0; b < full; b++) mx = _mm512_max_ps(mx, _mm512_load_ps(s + b * 16)); if (rest) mx = _mm512_mask_max_ps(mx, rest, mx, _mm512_load_ps(s + full * 16));
                     const float here = _mm512_reduce_max_ps(mx); if (here > top) { const float r = std::exp(top - here); top = here; all *= r; float * o = P[m]->out[h * Q + i]; for (int d = 0; d < HD; d += 16) _mm512_store_ps(o + d, _mm512_mul_ps(_mm512_load_ps(o + d), _mm512_set1_ps(r))); }
@@ -73,7 +76,7 @@ struct Store {
                     for (; b < vb * 2; b++) _mm256_store_si256((__m256i *) (w + b * 16), _mm256_setzero_si256());
                     all += _mm512_reduce_add_ps(sum); } }
             // tiles: 0, 1 word m with dims d, d + 1; 2, 3 word m + 1; 4, 5 the weights; 6, 7 the values
-            for (int m = 0; m < M; m += 2) { const int o = m + 1 < M ? m + 1 : m; float * a = P[m]->out[h * Q], * z = P[o]->out[h * Q];
+            for (int m = 0; m < M; m += 2) { tape.idle(32); const int o = m + 1 < M ? m + 1 : m; float * a = P[m]->out[h * Q], * z = P[o]->out[h * Q];
                 for (int d = 0; d < HD / 16; d += 2) {
                     _tile_loadd(0, a + d * 16, HD * 4); _tile_loadd(1, a + d * 16 + 16, HD * 4); if (o > m) { _tile_loadd(2, z + d * 16, HD * 4); _tile_loadd(3, z + d * 16 + 16, HD * 4); }
                     for (int b = 0; b < vb; b++) { const uint16_t * x = v + (size_t) b * 32 * HD + d * 512; _tile_loadd(4, W[m][0] + b * 32, STRETCH * 2); _tile_loadd(6, x, 64); _tile_loadd(7, x + 512, 64); _tile_dpbf16ps(0, 4, 6); _tile_dpbf16ps(1, 4, 7); if (o > m) { _tile_loadd(5, W[o][0] + b * 32, STRETCH * 2); _tile_dpbf16ps(2, 5, 6); _tile_dpbf16ps(3, 5, 7); } }
