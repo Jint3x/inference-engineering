@@ -70,15 +70,18 @@ times slower a few minutes later. In another, one build got 15 to 35% faster wit
 ## Two of our four processors can share one core
 
 The host sometimes puts two of a container's four processors on one physical core. The two then get 8 GB/s each instead of 16. All apart, the
-container read 58 to 63 GB/s, with one such pair 45, and with two pairs 30 to 34. That is probably what makes hours slow, and part of why two starts of a
+container read 58 to 63 GB/s, with one such pair 45, and with two pairs 30 to 34. That explains the slow hours in this container, and part of why two starts of a
 program differ by up to 25%.
 
 - It mostly happens when a thread wakes up: after 20 ms of sleep in 133 of 649 cases, after 1 ms in 163 of 10,064.
 - **Do:** don't let benchmark threads sleep between runs, because every wake-up can change the placement.
-- **Do:** if one start is slow, let its threads sleep for 20 microseconds and measure again. Most pairs were gone after one to three tries.
-- In a good hour a pair doesn't last: half are gone after 28 ms and nine of ten after 400. So it blurs short benchmarks more than long answers.
+- **Do:** let the two slowest threads sleep in turns for 300 microseconds while the others spin, and measure again. In the next 300 ms the threads then
+  shared a core for 0.7 instead of 42 ms in a good minute, and for 175 instead of 278 in a bad one. See S1-1 in [algorithm-ideas.md](algorithm-ideas.md).
+- Pairs last from milliseconds in a good minute to seconds in a bad one. At 07:26 UTC two threads shared a core for 97% of 1.5 seconds.
 - **Do:** measure a plain read right beside a benchmark. A value near 45 or 30 points to a pair.
-- **Measured** in one container on 2026-12-24. That it explains the slow hours is a **guess**. Notes: project storage,
+- In a second container only 46 of 395 slow starts were such pairs. The others had another cause, probably neighbours on the host, and there the
+  repair cost 3 GB/s. **Do:** check for the pair itself, not only for slowness.
+- **Measured** in two containers on 2026-12-24. Notes: project storage,
   `small-cpu-model/new-algorithm-search-2/searcher-1.md`.
 
 ## Measure at the context length you will use

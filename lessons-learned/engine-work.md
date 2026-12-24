@@ -76,7 +76,10 @@ the speedups. Unmodified llama.cpp then scored the 8,999 tokens of one failed an
 - Testing one matrix at a time says little: any tiny change flips a few experts, which alone costs KL 0.002 to 0.005. Swap about 7
   layers together. **Confirmed.**
 - Calibrated rounding (GPTQ) can fit its sample too closely. For matrices with many columns the usual small damping gave an error of
-  0.0024 on the sample and 0.0113 on new text. Damping of 0.4 to 2 gave 0.0080. Check on text it hasn't seen. **Confirmed.**
+  0.0024 on the sample and 0.0113 on new text. Damping of 0.4 to 2 gave 0.0080. Check on text it hasn't seen. **Confirmed.** In a smaller test 64 main directions plus a
+  diagonal were better than the full statistics, which is a hint for our quantizer. **Measured once.**
+- **Where the loss of our 4-bit file comes from:** about half through the keys and values of earlier words, and 29% through a different choice of
+  experts. **Measured once**, on one text.
 - Make reference values in one piece. Ours were made in pieces of 4,096 tokens, which looked like a bug and cost an hour.
 
 - **Any tiny change moves MiniCPM5's KL by about 0.001**, up or down. Equal variants gave 0.0405, 0.0408 and 0.0417 on the same text.
@@ -122,6 +125,8 @@ readers that fetch 4 MB pieces straight to their place. Most of the old time was
 - **Several big direct reads at once** give 3.4 to 4.0 GB/s, one ordinary reader 1.1. From 128 KB per read on, the order on the disk doesn't matter.
 - **The first read after a container wakes up is very slow**, 0.04 to 0.16 GB/s, whatever the format. A speed test right then measures that.
   **Do:** read the files once before timing anything, and allow 1 to 2 minutes for the first load. A test with a limit of 100 seconds died there.
+- **A program can look frozen after a wake-up.** One skipped through a 5 GB file with small reads and got 20 reads per second, 20 minutes without
+  progress. Reading the whole file with 64 reads of 1 MB at once took 5 to 14 seconds.
 - **Files from before the sleep stay slow.** After one full read they came at 0.67 GB/s, also the fourth time, and a fresh copy of the same file at
   3.0. **Do:** if a model is loaded again and again, write it once more after the wake-up:
   `dd if=F of=F.new bs=4M iflag=direct oflag=direct && mv F.new F`. Don't compare loading times without knowing when a file was written.
