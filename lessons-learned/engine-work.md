@@ -103,7 +103,14 @@ the speedups. Unmodified llama.cpp then scored the 8,999 tokens of one failed an
 - **Order the loops so that many sums advance in turns.** One long chain of dependent `vpdpbusd` steps ran at a third of the possible
   speed. Working on two rows of weights at once made attention 8% faster with 4 tokens per pass.
 - **Predicting which experts come next doesn't help.** 73.5% of the guesses were right, and it was still 3 to 24% slower, because
-  memory is already busy.
+  every core already waits for as many reads as it can.
+- **The core is the limit, not the memory.** On two containers one core got 14 to 15.5 GB/s, because it can wait for only 30 to 40 lines of 64
+  bytes at once and each takes 126 to 190 ns. Four cores add up almost fully, to 52 to 62 GB/s. Another order, several places at
+  once, scattered blocks or other page sizes brought nothing or cost speed. Fewer bytes, more cores or a machine that answers
+  faster would help. Notes: project storage, `small-cpu-model/streaming/ram.md`.
+- **Nothing useful stays in the shared cache.** It is about 200 MB and twice as fast, but one pass reads 1.25 to 3 GB and pushes
+  everything out.
+- **Not explained yet:** hours in which a container reads only about 30 GB/s.
 - The rest is **confirmed**, measured in turns.
 
 ## Reading fewer weights costs quality
