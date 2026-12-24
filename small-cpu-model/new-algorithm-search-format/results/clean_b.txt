@@ -1,0 +1,4 @@
+coarse                                       KL 0.0453 +- 0.0030, same first word 88.9 % (596 places)
+past exact up to the last multiple of 16     KL 0.0312 +- 0.0019, same first word 91.1 % (596 places)
+coarse, error turned around every other word KL 0.0422 +- 0.0027, same first word 87.9 % (596 places)
+coarse, error turned around everywhere       KL 0.0509 +- 0.0029, same first word 85.2 % (596 places)

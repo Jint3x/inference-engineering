@@ -1,0 +1,5 @@
+experts chosen as in the exact model 94.9 %, noise of a score 0.0000, experts per word with a soft border 0.00
+coarse                                       KL 0.0453 +- 0.0030, same first word 88.9 % (596 places)
+first look 1 bits, error x 1.0: 2.24 and 2.03 bits KL 0.0543 +- 0.0031, same first word 88.1 % (596 places)
+first look 2 bits, error x 1.0: 2.54 and 1.88 bits KL 0.0447 +- 0.0026, same first word 89.3 % (596 places)
+first look 1 bits, error x 2.0: 1.87 and 1.60 bits KL 0.0749 +- 0.0041, same first word 85.2 % (596 places)

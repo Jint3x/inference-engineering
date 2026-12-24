@@ -1,0 +1,4 @@
+experts chosen as in the exact model 94.9 %, noise of a score 0.0122, experts per word with a soft border 18.29
+coarse                                       KL 0.0453 +- 0.0030, same first word 88.9 % (596 places)
+coarse, choices and shares of the exact model KL 0.0321 +- 0.0019, same first word 90.3 % (596 places)
+coarse, soft border                          KL 0.0431 +- 0.0026, same first word 89.3 % (596 places)
