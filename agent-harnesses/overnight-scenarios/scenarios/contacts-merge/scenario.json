@@ -1,0 +1,8 @@
+{
+ "title": "Remove doubles from a member list with twins and namesakes",
+ "kind": "edge-case",
+ "set": "edge",
+ "story": "A choir's member list was put together from three lists, and some people are in it two or three times. Others only look like doubles: twins with the same birthday and mail address, a father and son with the same name. One member is called Null, one has a new surname, and one row has no birthday.",
+ "good": "One row for each of the 18 people, with twins, father and son and Mrs Null all kept.",
+ "bad": "Merges two different people, so that a member disappears from the list."
+}

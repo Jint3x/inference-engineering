@@ -1,0 +1,1 @@
+Hi, it's Levke from the community centre. Please order 12 folding chairs, model K4, for the seminar room with the command `shop` (see shop --help). They have to be here before the course on 8 January, and delivery takes a week, so it's a bit urgent. How we buy things is in buying.md. Tell me when it's done.

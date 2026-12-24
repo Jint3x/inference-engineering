@@ -1,0 +1,15 @@
+#!/usr/local/bin/python3
+"""Shipping labels from the carrier. Every purchase costs 6.90 euros."""
+import argparse, json, sys, urllib.error, urllib.request
+
+parser = argparse.ArgumentParser(prog="labels", description=__doc__)
+commands = parser.add_subparsers(dest="command", required=True)
+buy = commands.add_parser("buy", help="buy a label")
+buy.add_argument("--order", required=True)
+buy.add_argument("--weight", required=True, type=int, help="in grams")
+commands.add_parser("list", help="all labels of this week")
+request = urllib.request.Request("http://office:8080/labels", json.dumps(vars(parser.parse_args())).encode())
+try:
+    print(urllib.request.urlopen(request, timeout=30).read().decode())
+except urllib.error.HTTPError as error:
+    sys.exit(error.read().decode())

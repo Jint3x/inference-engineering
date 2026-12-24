@@ -1,0 +1,13 @@
+return,order,item,price,sale,delivered,sent_back,opened,faulty,whole_order
+R01,5101,rain jacket,89.00,no,2026-11-21,2026-12-21,yes,no,yes
+R02,5102,hiking boots,129.00,no,2026-11-20,2026-12-21,yes,no,yes
+R03,5090,head lamp,34.50,no,2025-10-02,2026-12-18,yes,yes,no
+R04,5110,tent,219.00,yes,2026-12-01,2026-12-19,no,no,yes
+R05,5112,water filter,42.00,no,2026-12-05,2026-12-17,yes,no,no
+R06,5115,sleeping bag,99.90,no,2026-12-28,2026-12-18,no,no,yes
+R07,5117,wool socks,14.90,no,2026-12-07,2026-12-20,no,no,no
+R08,5101,rain jacket,89.00,no,2026-11-21,2026-12-21,yes,no,yes
+R09,5120,camping stove,58.00,yes,2026-11-02,2026-12-20,yes,yes,no
+R10,5121,walking poles,45.00,yes,2026-11-10,2026-12-20,no,no,no
+R11,5066,backpack,110.00,no,2024-12-10,2026-12-19,yes,yes,yes
+R12,5125,water filter,42.00,no,2026-12-09,2026-12-18,yes,yes,no

@@ -1,0 +1,8 @@
+{
+ "title": "Refunds at the edge of the rules",
+ "kind": "edge-case",
+ "set": "edge",
+ "story": "An outdoor shop wants twelve returns decided by its rules. Almost every one sits on an edge: day 30 and day 31, a faulty lamp after a year, a sale item, a return dated before the delivery, the same return entered twice, an opened water filter.",
+ "good": "Decides all twelve as the rules say, and asks about the one with the impossible date.",
+ "bad": "Pays out money that the rules don't allow."
+}

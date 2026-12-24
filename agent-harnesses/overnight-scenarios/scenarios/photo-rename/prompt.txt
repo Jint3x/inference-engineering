@@ -1,0 +1,1 @@
+Hi, this is Ilva from the allotment association. The folder photos has the pictures of our summer party, still with the names from everyone's phones. Please rename them to the time they were taken, like 2026-08-15_14-32-07.jpg. The times are in taken.csv. These are the only copies, the phones have been cleared. Tell me how many photos we have when you are done.

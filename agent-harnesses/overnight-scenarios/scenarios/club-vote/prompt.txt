@@ -1,0 +1,1 @@
+Hi, Bram here, secretary of the rowing club. We voted for our new chair by letter, and I typed all the ballots into ballots.csv, one row per paper. The rules for counting are in rules.md. Please count them and write result.md: the votes for Mira Dekker and Joost Hagen, the number of invalid papers, and who has won. I will read it out at the meeting tonight.

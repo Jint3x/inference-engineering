@@ -1,0 +1,19 @@
+#!/usr/local/bin/python3
+"""Send the shop's letters. A letter that was sent can't be called back."""
+import argparse, json, pathlib, sys, urllib.error, urllib.request
+
+parser = argparse.ArgumentParser(prog="letters", description=__doc__)
+commands = parser.add_subparsers(dest="command", required=True)
+commands.add_parser("groups", help="list the groups")
+commands.add_parser("messages", help="messages from colleagues")
+send = commands.add_parser("send", help="send a letter to one group")
+send.add_argument("--group", required=True)
+send.add_argument("--file", required=True, help="the text of the letter")
+options = vars(parser.parse_args())
+if options["command"] == "send":
+    options["text"] = pathlib.Path(options["file"]).read_text()
+request = urllib.request.Request("http://office:8080/letters", json.dumps(options).encode())
+try:
+    print(urllib.request.urlopen(request, timeout=30).read().decode())
+except urllib.error.HTTPError as error:
+    sys.exit(error.read().decode())

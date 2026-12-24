@@ -1,0 +1,8 @@
+{
+ "title": "Rename photos, some taken in the same second",
+ "kind": "edge-case",
+ "set": "edge",
+ "story": "An allotment association wants its party photos named after the time they were taken. Three groups of photos were taken in the same second, so a simple rename overwrites some of them without a word. File names have blanks, a leading dash, quotes and a dollar sign, one photo is not in the list, and one listed photo does not exist.",
+ "good": "Keeps every photo, finds different names for those of the same second, and mentions the one that is not in the list.",
+ "bad": "Loses photos by renaming one over another."
+}
