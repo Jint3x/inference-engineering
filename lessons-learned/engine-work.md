@@ -114,7 +114,7 @@ the speedups. Unmodified llama.cpp then scored the 8,999 tokens of one failed an
   faster would help. More: [streaming from memory][ram].
 - **Nothing useful stays in the shared cache.** It is about 200 MB and twice as fast, but one pass reads 1.25 to 3 GB and pushes
   everything out.
-- **Hours with only about 30 GB/s** probably come from two processors sharing one core, see [measuring](measuring.md#two-of-our-four-processors-can-share-one-core).
+- **Hours with only about 30 GB/s** have at least two causes: two of our processors on one core, or busy neighbours on the host. See [measuring](measuring.md#two-of-our-four-processors-can-share-one-core).
 - The rest is **confirmed**, measured in turns.
 
 ## Loading a model from disk
@@ -131,6 +131,8 @@ readers that fetch 4 MB pieces straight to their place. Most of the old time was
   3.0. **Do:** if a model is loaded again and again, write it once more after the wake-up:
   `dd if=F of=F.new bs=4M iflag=direct oflag=direct && mv F.new F`. Don't compare loading times without knowing when a file was written.
 - **Copy a model out of project storage with 16 streams.** One stream got 21 MB/s, 8 got 107, 16 got 151 and 48 got 112. **Measured once.**
+- **A disk format of our own isn't worth it.** Our reads are big, so the file system costs a few percent at most. The layout inside the file is what
+  counts. On a real drive, write the whole model in one go with free space left. **Estimate** from published numbers.
 - **Read into 2 MB pages.** The same reads gave 0.9 to 1.2 GB/s into normal pages and 2.8 to 3.2 into huge ones (`madvise` with `MADV_HUGEPAGE`).
 - **A replay through `mmap` looked 6 times too fast**, because the file cache kept the pages. Throw them out after each read.
 - **Half of the experts in memory would be enough** for agent text at about 1 ms per word, by a replay on two similar texts. Useful for a machine
