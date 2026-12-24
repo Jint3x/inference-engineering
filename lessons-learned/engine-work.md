@@ -80,6 +80,9 @@ the speedups. Unmodified llama.cpp then scored the 8,999 tokens of one failed an
   diagonal were better than the full statistics, which is a hint for our quantizer. **Measured once.**
 - **Where the loss of our 4-bit file comes from:** about half through the keys and values of earlier words, and 29% through a different choice of
   experts. **Measured once**, on one text.
+- **Check a "more accurate" copy on its own first.** Plain rounding to 6 bits had a KL of 0.024 and hardly helped as a reference. In keys and values its
+  error was larger than that of our calibrated 4-bit file (-36.9 against -45.7 dB). With 8 bits outside the experts it was 0.006. **Confirmed** in the
+  [cleaner test][clean].
 - Make reference values in one piece. Ours were made in pieces of 4,096 tokens, which looked like a bug and cost an hour.
 
 - **Any tiny change moves MiniCPM5's KL by about 0.001**, up or down. Equal variants gave 0.0405, 0.0408 and 0.0417 on the same text.
@@ -88,7 +91,7 @@ the speedups. Unmodified llama.cpp then scored the 8,999 tokens of one failed an
 - **The usual error margin is too small here.** Flipped experts carry on through the text, so neighbouring places aren't
   independent. Measure a harmless change, such as rounding to 12 bits, and use its effect as the yardstick. **Confirmed.**
 - **Say which places count.** On tool results and user text the KL was 20 times higher than on answers (0.62 against 0.027), and it
-  jumped with every change. Leave those places out. **Confirmed.**
+  jumped with every change. Leave those places out. **Confirmed**, again in the [cleaner test][clean], where they hid a gain of 0.056 to 0.034.
 
 ## Reading memory faster
 
@@ -241,3 +244,4 @@ turns them into the special tokens, so the model loses track, and an answer ends
 [guess]: https://github.com/Jint3x/inference-engineering/blob/9dca414/small-cpu-model/new-algorithm-search-guessing/README.md
 [ram]: https://github.com/Jint3x/inference-engineering/blob/f1932d3/small-cpu-model/streaming-from-ram/README.md
 [ssd]: https://github.com/Jint3x/inference-engineering/blob/42a1945/small-cpu-model/streaming-from-ssd/README.md
+[clean]: https://github.com/Jint3x/inference-engineering/blob/15a8d77/small-cpu-model/cleaner-test/README.md
