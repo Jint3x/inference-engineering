@@ -1,8 +1,8 @@
 # Changing an engine or writing one
 
-From three pieces of work on MiniCPM5-15B-A2.5B in our containers on 2026-12-23: the llama.cpp patch,
-[our own engine][engine], and known techniques from a library tried on that engine. Not everything is on GitHub yet. The
-notes are in project storage under `small-cpu-model/`, in `library-techniques/`, `own-speedups/` and `custom-engine/`.
+From the work on MiniCPM5-15B-A2.5B in our containers since 2026-12-23: the [llama.cpp patch][lspeed],
+[our own engine][engine], [40 published techniques][lib] tried on that engine, and [a search for a new algorithm][search].
+Newer notes are in project storage under `small-cpu-model/own-speedups/` and `custom-engine/`.
 
 ## Include an identical variant in every comparison
 
@@ -12,7 +12,12 @@ techniques stayed within that range, so they count as no gain.
 - **Do:** add the unchanged build as a control, and don't believe a gain smaller than the control's.
 - **Do:** reset every setting before each variant. The first "no gain" results were void, because each variant had kept
   settings of the one before.
-- **Confirmed.** Notes: `library-techniques/NOTES.md`.
+- **Do:** switch between the variants inside one running program. Two starts of the same program differ by up to 25%, and a gain
+  that looked like 6% over 11 rounds was 0% this way.
+- **Do:** measure again against the newest version before handing a change over. Two gains measured at 19:30 were gone at 22:30, because
+  another change had already taken them.
+- **Do:** don't compile anything during a measurement. Speed fell to a fifth.
+- **Confirmed.** More: [40 techniques][lib].
 
 ## Look at the time per part, at a realistic length
 
@@ -20,7 +25,10 @@ The engine as a whole waits for memory, but at long context one part didn't: att
 after 7,000 tokens, for about 1 ms of arithmetic. In both engines, fixing that and the output layer brought more than most of the
 planned techniques: 14 to 15% at 2,400 tokens and 25 to 53% at 5,600 in the library work (two rounds, so rough).
 
-- **Do:** time each part at 5,000 to 8,000 tokens before choosing what to improve. **Confirmed.**
+- **Do:** time each part at 5,000 to 8,000 tokens before choosing what to improve.
+- **Do:** to find slow arithmetic that hides behind waiting for memory, run the same pass with all weights replaced by one block that
+  stays in the cache. That showed sines and cosines being computed again for every head, which no normal profile had shown.
+- **Confirmed.** More: [search for a new algorithm][search].
 
 ## A part timed alone looks faster than it is in the engine
 
@@ -36,7 +44,7 @@ Several harmless things change the last digits, and MiniCPM5 then picks other ex
 
 | Cause | What helped |
 |---|---|
-| threads add numbers in a changing order | adding whole numbers, or comparing with the spread of two unchanged runs (KL 0.02 to 0.19) |
+| threads add numbers in a changing order | adding whole numbers, which costs about 1% speed, or comparing with the spread of two unchanged runs (KL 0.02 to 0.19) |
 | one token and several tokens at once take different code paths | the same order of additions everywhere. Drafting then never changes an answer |
 | a different cached beginning cuts the prompt elsewhere | compare answers from freshly started servers |
 
@@ -73,9 +81,13 @@ Several harmless things change the last digits, and MiniCPM5 then picks other ex
 - **Old keys in 8 bits with one scale per token lose quality**, because a few columns are much larger than the rest. Values in 8
   bits are fine but brought no speed. **Measured once.**
 - **Tell the CPU early what it will read next.** Each core of our engine now keeps a list of the addresses it will read, across experts,
-  layers and waits, and one cursor fetches along it, also while the core computes. That made whole answers 11 to 12% faster with
-  guesses and 15 to 20% one token at a time, with identical results. Fetching far ahead had failed before because every block border
-  interrupted it.
+  layers and waits, and one cursor fetches along it, also while the core computes. That made whole answers 11 to 14% faster with
+  guesses and 15 to 29% one token at a time, with identical results. On another container it was only 0 to 5%, so the gain depends
+  on the machine.
+- **Order the loops so that many sums advance in turns.** One long chain of dependent `vpdpbusd` steps ran at a third of the possible
+  speed. Working on two rows of weights at once made attention 8% faster with 4 tokens per pass.
+- **Predicting which experts come next doesn't help.** 73.5% of the guesses were right, and it was still 3 to 24% slower, because
+  memory is already busy.
 - The rest is **confirmed**, measured in turns.
 
 ## Reading fewer weights costs quality
@@ -85,23 +97,32 @@ Tried on MiniCPM5 in our engine, with the KL to the original as the loss:
 | Idea | Result |
 |---|---|
 | leave out the weakest experts of a token | dropping about 2.4 of 16 already costs KL 0.0075 |
-| the same only where the model is sure of the word | no better: later words read back what was left out |
+| the same only where the model is sure of the word | no better: about 90% of the harm comes from later words that read back what was left out |
+| add the left-out experts when another word loads them anyway | still KL 0.029 instead of 0.020 |
 | skip quiet hidden units | saves at most 7% of all reading at a loss of 0.0017 to 0.011 |
 | replace an expert by its average or a small linear map | explains only 2 to 6% of its output |
+| keys and values in 4 bits | KL 0.038 to 0.066 instead of 0.026 |
 | keys and values in 8 bits | 2 to 4% faster at 14,000 tokens, for a loss of about 0.001. Not taken |
 
 - ik_llama.cpp's rule of leaving out up to 5% of the expert weight cost less there (0.0016), see [other engines][other].
-- **Measured** on one or two texts each.
+- **Do:** test with the damage carried on through a longer text. Tests of single words looked harmless.
+- **Measured** on one or two texts each. More: [search for a new algorithm][search], [40 techniques][lib].
 
 ## Check early whether an idea already exists
 
-Six ideas for a new algorithm were looked up before much was built, and the main parts of all six had been published, one of them
-in the same month.
-One was carrying rounding errors through attention weights, which is known under
-another name, systematic sampling.
+Two threads searched for a new algorithm for a night. Every idea that worked turned out to be published in its main parts, one of them
+in the same month. Carrying rounding errors through attention weights, for example, is known as systematic sampling.
 
 - **Do:** search for the principle and not for your own name of it. **Confirmed.** Notes: project storage,
   `small-cpu-model/novelty-checks/`.
+
+## Server habits that agents notice
+
+- **Keep more than one conversation in memory.** A server that remembers only the last one makes two agents that take turns wait 9 to 13
+  seconds per request. Parking the other conversation cuts that to 1.6 seconds, for about 20 MB per 1,000 tokens.
+- **Several conversations in one pass replace drafting.** Four requests together gave 40 to 41 tokens/s, one after another with drafting
+  32 to 35, and both at once only 37 to 38.
+- **Confirmed** for our engine. More: [40 techniques][lib].
 
 ## Drafting: check it against another engine
 
@@ -122,6 +143,8 @@ another name, systematic sampling.
 
 ## Traps that cost time
 
+- A patch must be made against the version it was built on. One made from an older copy would have removed newer changes.
+- A port number that a script had put together was above 65535, and the server ended without a visible message. Print its log.
 - Two models at once don't fit in 15 GB, and a forgotten background run kills the next one. Look with `pgrep` first.
 - A full disk cut off a model file without an error. Check its size or read it back.
 - A buffer sized for the experts was too small for the first, dense layer. It gave wrong results only with 1,024 tokens at a
@@ -137,3 +160,5 @@ another name, systematic sampling.
 [lspeed]: https://github.com/Jint3x/inference-engineering/blob/dd503e0/small-cpu-model/llama-cpp-speed/README.md
 [engine]: https://github.com/Jint3x/inference-engineering/blob/9037595/small-cpu-model/custom-engine/README.md
 [other]: https://github.com/Jint3x/inference-engineering/blob/affc83a/small-cpu-model/other-engines/README.md
+[lib]: https://github.com/Jint3x/inference-engineering/blob/eebc374/small-cpu-model/library-techniques/README.md
+[search]: https://github.com/Jint3x/inference-engineering/blob/5fd4e1e/small-cpu-model/new-algorithm-search-weights/README.md
