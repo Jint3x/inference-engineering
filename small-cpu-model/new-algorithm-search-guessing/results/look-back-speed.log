@@ -1,0 +1,57 @@
+prompt 0 (11099 words) everything           220 new, 45.8/s, 2.56 per pass
+prompt 0 (11099 words) 6144                 220 new, 43.1/s, 2.22 per pass
+prompt 0 (11099 words) 6144, new sureness   220 new, 42.7/s, 2.20 per pass
+prompt 0 (11099 words) 6144                 220 new, 45.8/s, 2.42 per pass
+prompt 0 (11099 words) 6144, new sureness   220 new, 45.9/s, 2.29 per pass
+prompt 0 (11099 words) everything           220 new, 46.6/s, 2.56 per pass
+prompt 0 (11099 words) 6144, new sureness   220 new, 49.3/s, 2.56 per pass
+prompt 0 (11099 words) everything           220 new, 38.2/s, 1.64 per pass
+prompt 0 (11099 words) 6144                 220 new, 44.9/s, 2.06 per pass
+prompt 1 (11921 words) everything           220 new, 52.8/s, 3.38 per pass
+prompt 1 (11921 words) 6144                 220 new, 58.3/s, 3.67 per pass
+prompt 1 (11921 words) 6144, new sureness   220 new, 51.4/s, 3.19 per pass
+prompt 1 (11921 words) 6144                 220 new, 54.1/s, 3.49 per pass
+prompt 1 (11921 words) 6144, new sureness   220 new, 53.4/s, 3.19 per pass
+prompt 1 (11921 words) everything           220 new, 53.9/s, 3.44 per pass
+prompt 1 (11921 words) 6144, new sureness   220 new, 56.4/s, 3.61 per pass
+prompt 1 (11921 words) everything           220 new, 50.3/s, 3.44 per pass
+prompt 1 (11921 words) 6144                 220 new, 48.9/s, 3.67 per pass
+prompt 2 (11649 words) everything           220 new, 39.7/s, 2.18 per pass
+prompt 2 (11649 words) 6144                 220 new, 39.8/s, 1.91 per pass
+prompt 2 (11649 words) 6144, new sureness   220 new, 46.9/s, 2.53 per pass
+prompt 2 (11649 words) 6144                 220 new, 38.8/s, 1.71 per pass
+prompt 2 (11649 words) 6144, new sureness   220 new, 43.5/s, 1.96 per pass
+prompt 2 (11649 words) everything           220 new, 37.1/s, 1.61 per pass
+prompt 2 (11649 words) 6144, new sureness   220 new, 46.0/s, 2.44 per pass
+prompt 2 (11649 words) everything           220 new, 38.4/s, 1.62 per pass
+prompt 2 (11649 words) 6144                 220 new, 40.2/s, 1.79 per pass
+prompt 3 (11199 words) everything           220 new, 42.5/s, 2.12 per pass
+prompt 3 (11199 words) 6144                 220 new, 61.3/s, 4.15 per pass
+prompt 3 (11199 words) 6144, new sureness   220 new, 62.5/s, 3.93 per pass
+prompt 3 (11199 words) 6144                 220 new, 63.1/s, 4.23 per pass
+prompt 3 (11199 words) 6144, new sureness   220 new, 60.5/s, 3.86 per pass
+prompt 3 (11199 words) everything           220 new, 56.6/s, 3.73 per pass
+prompt 3 (11199 words) 6144, new sureness   220 new, 58.9/s, 3.86 per pass
+prompt 3 (11199 words) everything           220 new, 48.2/s, 4.15 per pass
+prompt 3 (11199 words) 6144                 220 new, 53.8/s, 3.86 per pass
+prompt 4 (11299 words) everything           220 new, 43.9/s, 2.08 per pass
+prompt 4 (11299 words) 6144                 220 new, 46.8/s, 2.50 per pass
+prompt 4 (11299 words) 6144, new sureness   220 new, 47.5/s, 2.50 per pass
+prompt 4 (11299 words) 6144                 220 new, 48.2/s, 2.42 per pass
+prompt 4 (11299 words) 6144, new sureness   220 new, 49.8/s, 2.53 per pass
+prompt 4 (11299 words) everything           220 new, 46.4/s, 2.42 per pass
+prompt 4 (11299 words) 6144, new sureness   220 new, 49.2/s, 2.53 per pass
+prompt 4 (11299 words) everything           220 new, 45.2/s, 2.37 per pass
+prompt 4 (11299 words) 6144                 220 new, 47.7/s, 2.50 per pass
+prompt 5 (12172 words) everything           220 new, 42.5/s, 2.22 per pass
+prompt 5 (12172 words) 6144                 83 new, 44.4/s, 1.98 per pass
+prompt 5 (12172 words) 6144, new sureness   220 new, 49.1/s, 2.82 per pass
+prompt 5 (12172 words) 6144                 220 new, 47.6/s, 2.65 per pass
+prompt 5 (12172 words) 6144, new sureness   220 new, 38.7/s, 1.90 per pass
+prompt 5 (12172 words) everything           220 new, 46.4/s, 2.39 per pass
+prompt 5 (12172 words) 6144, new sureness   220 new, 40.7/s, 2.14 per pass
+prompt 5 (12172 words) everything           220 new, 37.0/s, 1.72 per pass
+prompt 5 (12172 words) 6144                 220 new, 38.3/s, 2.34 per pass
+all everything           44.40/s, 2.332 per pass
+all 6144                 47.15/s, 2.557 per pass
+all 6144, new sureness   48.75/s, 2.642 per pass

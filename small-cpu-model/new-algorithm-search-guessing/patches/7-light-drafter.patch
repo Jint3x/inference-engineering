@@ -1,0 +1,313 @@
+diff -ruN src/attend.h new/attend.h
+--- src/attend.h	2026-12-23 23:54:11.398869430 +0000
++++ new/attend.h	2026-12-23 23:54:11.403799641 +0000
+@@ -12,9 +12,10 @@
+ inline bool amx_bf16_ready() { static const bool ok = [] { unsigned a, b, c, d; asm volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(7), "c"(0)); return amx_ready() && (d >> 22 & 1); }(); return ok; }
+ 
+ // Every tile has 64 bytes per row. `last`: rows of tiles 2, 3 and 5 (the prompt reader needs fewer at the end of a batch)
++inline thread_local int tiles_now = -1;   // which shape is loaded, also used by light.h
+ AMXB inline void tile_shape(int last) {
+-    static thread_local int now = -1; if (now == last) return;
+-    now = last; alignas(64) struct { uint8_t palette, start, none[14]; uint16_t width[16]; uint8_t rows[16]; } c = {}; c.palette = 1;
++    if (tiles_now == last) return;
++    tiles_now = last; alignas(64) struct { uint8_t palette, start, none[14]; uint16_t width[16]; uint8_t rows[16]; } c = {}; c.palette = 1;
+     for (int i = 0; i < 8; i++) c.width[i] = 64, c.rows[i] = 16;
+     c.rows[2] = c.rows[3] = c.rows[5] = last; _tile_loadconfig(&c);
+ }
+diff -ruN src/draft.h new/draft.h
+--- src/draft.h	2026-12-23 23:54:11.399044840 +0000
++++ new/draft.h	2026-12-23 23:54:11.403689916 +0000
+@@ -4,6 +4,7 @@
+ #pragma once
+ #include "engine.h"
+ #include "lookup.h"
++#include "light.h"
+ 
+ // The rough output layer for a part of the words: the most used ones and all that appear in the conversation. A guess that misses a
+ // rare word costs a little speed and never changes the answer.
+@@ -22,11 +23,32 @@
+     int strips() const { return (ids.size() + 15) / 16; }
+ };
+ 
++// The same in the layout of light.h: one scale per word, 4 bits per number
++struct ShortLight {
++    static constexpr int ROOM = 49152; Engine & e; Light m; std::vector<int> ids; std::vector<uint8_t> has = std::vector<uint8_t>(VOCAB, 0); uint8_t * data; float * row, * col;
++    static constexpr int8_t LEVEL[16] = {-127, -96, -75, -58, -44, -31, -18, -6, 6, 18, 31, 44, 58, 75, 96, 127};   // the best 16 levels for a bell curve; 46.5 is its width
++    explicit ShortLight(Engine & en) : e(en) {
++        m.rows = ROOM; m.cols = e.rough.dims / 64 * 64; m.data = data = (uint8_t *) big_alloc(m.bytes()); m.row = row = (float *) big_alloc(ROOM * 4); m.col = col = (float *) big_alloc(m.cols * 4); m.shift = (float *) big_alloc(ROOM * 4);
++        m.level = _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) LEVEL));
++    }
++    void add(const int32_t * tok, int n) {
++        const int first = ids.size(), C = m.cols; for (int i = 0; i < n; i++) if (tok[i] >= 0 && tok[i] < VOCAB && !has[tok[i]] && (int) ids.size() < ROOM) { has[tok[i]] = 1; ids.push_back(tok[i]); }
++        const int k = (int) ids.size() - first; if (!k) return; std::vector<float> v((size_t) k * C);
++        auto each = [&](auto && f) { std::atomic<int> at{0}; auto work = [&](int) { for (int a; (a = at.fetch_add(16)) < k;) for (int i = a; i < std::min(k, a + 16); i++) f(i, &v[(size_t) i * C]); }; if (k > 32) e.pool.run(work); else work(0); };
++        std::vector<float> mean(C); for (int j = 0; j < C; j++) { const uint16_t * r = e.rough.turn + (size_t) j * D; for (int i = 0; i < D; i++) mean[j] += bf16_to_float(r[i]) * e.rough.centre[i]; }
++        each([&](int i, float * w) { alignas(64) float x[D]; const uint16_t * b = e.exact + (size_t) ids[first + i] * D; for (int j = 0; j < D; j++) x[j] = bf16_to_float(b[j]); for (int j = 0; j < C; j++) w[j] = Engine::dot_bf16(e.rough.turn + (size_t) j * D, x) - mean[j]; });
++        if (!first) { for (int j = 0; j < C; j++) { double s = 1e-20; for (int i = 0; i < k; i++) s += v[(size_t) i * C + j] * v[(size_t) i * C + j]; col[j] = std::sqrt(s / k); } }   // the input times this: every column then counts by what it adds
++        each([&](int i, float * w) { double s = 1e-20; for (int j = 0; j < C; j++) { w[j] /= col[j]; s += w[j] * w[j]; } const int r = first + i; const float unit = std::sqrt(s / C) / 46.5f; row[r] = unit; uint8_t * to = data + m.band() * (r / 64) + r % 64 / 16 * 512 + r % 16 * 4;
++            for (int j = 0; j < C; j++) { int c = 0; while (c < 15 && w[j] > unit * 0.5f * (LEVEL[c] + LEVEL[c + 1])) c++; uint8_t & o = to[j / 64 * 2048 + j % 64 / 8 * 64 + j % 4]; o = j / 4 % 2 ? (o & 15) | c << 4 : (o & 240) | c; } });
++    }
++};
++
+ struct Draft {
+     static constexpr int N = 5, BLOCK = 7, MASK = 5, FEAT = N * D, RANK = 256, KEEP = 48;
+     struct L { Mat kv, q, out; Mlp mlp; const float * norm1, * norm2, * qn, * kn; };
+     Engine & e; L layer[N]; Mat fc; const float * hidden_norm, * norm; const uint16_t * w1, * w2; alignas(64) float conf[D + RANK]; float conf_b = 0; size_t bytes = 0;
+-    std::unique_ptr<Short> words; XQ<FEAT> * fq; XQ<D> * hq; float * g, * kv; double time = 0;
++    struct LL { Light q, kv, out, in, down; }; bool light = false; Light lfc; LL ll[N]; int8_t * lq; float ls[MAX_BATCH], * lh;   // the same matrices in the layout of light.h, with one spare input buffer
++    std::unique_ptr<Short> words; std::unique_ptr<ShortLight> lwords; XQ<FEAT> * fq; XQ<D> * hq; float * g, * kv; double time = 0;
+     struct Best { float s[2 * KEEP]; int id[2 * KEEP]; int n; float low; void prune() { std::vector<int> o(n); for (int i = 0; i < n; i++) o[i] = i; std::nth_element(o.begin(), o.begin() + KEEP - 1, o.end(), [&](int a, int b) { return s[a] > s[b]; }); float a[KEEP]; int b[KEEP]; for (int i = 0; i < KEEP; i++) { a[i] = s[o[i]]; b[i] = id[o[i]]; } low = a[KEEP - 1]; memcpy(s, a, sizeof a); memcpy(id, b, sizeof b); n = KEEP; } };
+ 
+     Draft(Engine & e_, const char * path, const char * original) : e(e_) {
+@@ -36,7 +58,10 @@
+         const size_t n = (size_t) VOCAB * RANK * 2; auto * a = (uint16_t *) big_alloc(2 * n); memcpy(a, w.bf16("markov_head.markov_w1.weight"), n); memcpy(a + n / 2, w.bf16("markov_head.markov_w2.weight"), n); w1 = a; w2 = a + n / 2;
+         for (int i = 0; i < N; i++) { const std::string s = "layers." + std::to_string(i) + "."; layer[i].norm1 = fl(s + "input_layernorm.weight", D); layer[i].norm2 = fl(s + "post_attention_layernorm.weight", D); layer[i].qn = fl(s + "self_attn.q_norm.weight", HD); layer[i].kn = fl(s + "self_attn.k_norm.weight", HD); }
+         FILE * q = fopen(path, "rb"); if (!q) { perror(path); exit(1); } QMat m, in; std::string name;
+-        while (m.read_header(q, name)) { if (!m.read_data(q)) exit(1); if (name == "draft.fc") { fc = e.keep(m); bytes += m.data.size(); continue; } if (name == "draft.common") { words.reset(new Short(e)); words->add((const int32_t *) m.data.data(), m.data.size() / 4); bytes += e.rough.block * words->strips(); std::vector<int32_t> s; for (int i = 130000; i < VOCAB; i++) s.push_back(i); words->add(s.data(), s.size()); continue; } bytes += m.data.size(); L & l = layer[atoi(name.c_str() + 5)]; const std::string k = name.substr(name.find('.') + 1);
++lq = (int8_t *) big_alloc((size_t) MAX_BATCH * FEAT); lh = (float *) big_alloc((size_t) BLOCK * 8192 * 4);
++        { char magic[8] = {}; if (fread(magic, 1, 8, q) == 8 && !memcmp(magic, "LIGHT-2", 8)) { light = true; bool ok = lfc.read(q); bytes = lfc.bytes(); for (auto & l : ll) for (Light * x : {&l.q, &l.kv, &l.out, &l.in, &l.down}) { ok = ok && x->read(q); bytes += x->bytes(); }
++            int32_t k = 0; ok = ok && fread(&k, 4, 1, q) == 1; std::vector<int32_t> s(k); if (!ok || fread(s.data(), 4, k, q) != (size_t) k) { fprintf(stderr, "%s is cut off\n", path); exit(1); } lwords.reset(new ShortLight(e)); lwords->add(s.data(), k); s.clear(); for (int i = 130000; i < VOCAB; i++) s.push_back(i); lwords->add(s.data(), s.size()); bytes += lwords->m.band() * ((lwords->ids.size() + 63) / 64); } else rewind(q); }
++        while (!light && m.read_header(q, name)) { if (!m.read_data(q)) exit(1); if (name == "draft.fc") { fc = e.keep(m); bytes += m.data.size(); continue; } if (name == "draft.common") { words.reset(new Short(e)); words->add((const int32_t *) m.data.data(), m.data.size() / 4); bytes += e.rough.block * words->strips(); std::vector<int32_t> s; for (int i = 130000; i < VOCAB; i++) s.push_back(i); words->add(s.data(), s.size()); continue; } bytes += m.data.size(); L & l = layer[atoi(name.c_str() + 5)]; const std::string k = name.substr(name.find('.') + 1);
+             if (k == "kv") l.kv = e.keep(m); else if (k == "q") l.q = e.keep(m); else if (k == "o") l.out = e.keep(m); else if (k == "in") in = m; else l.mlp = e.keep_mlp(in, m); }
+         fclose(q); fq = (XQ<FEAT> *) big_alloc(MAX_BATCH * sizeof(XQ<FEAT>)); hq = (XQ<D> *) big_alloc(MAX_BATCH * sizeof(XQ<D>)); g = (float *) big_alloc((size_t) MAX_BATCH * D * 4); kv = (float *) big_alloc((size_t) MAX_BATCH * N * 2 * KD * 4);
+     }
+@@ -48,8 +73,21 @@
+     void feed(int M, int pos, int from = 0, const float * states = nullptr) {
+         const double t0 = now();
+         e.pool.run([&](int t) {
+-            tape.clear(); if (!tape.off) { const int s0 = D / 16 * t / e.T, s1 = D / 16 * (t + 1) / e.T; tape.push(fc.data + fc.block * s0, fc.block * (s1 - s0)); for (int k = N * 32 * t / e.T, z = N * 32 * (t + 1) / e.T; k < z;) { const int j = std::min(z, (k / 32 + 1) * 32); const Mat & K = layer[k / 32].kv; tape.push(K.data + K.block * (k % 32), K.block * (j - k)); k = j; } }
++            tape.clear(); if (!light && !tape.off) { const int s0 = D / 16 * t / e.T, s1 = D / 16 * (t + 1) / e.T; tape.push(fc.data + fc.block * s0, fc.block * (s1 - s0)); for (int k = N * 32 * t / e.T, z = N * 32 * (t + 1) / e.T; k < z;) { const int j = std::min(z, (k / 32 + 1) * 32); const Mat & K = layer[k / 32].kv; tape.push(K.data + K.block * (k % 32), K.block * (j - k)); k = j; } }
+             const int T = e.T, a = M * t / T, b = M * (t + 1) / T; const XQ<FEAT> * px[MAX_BATCH]; const XQ<D> * ph[MAX_BATCH]; float * py[MAX_BATCH]; for (int m = 0; m < M; m++) { px[m] = &fq[m]; ph[m] = &hq[m]; }
++            const float * from_states = (states ? states : e.tapped) + (size_t) from * FEAT;
++            if (light) {
++                for (int m = a; m < b; m++) ls[m] = lfc.round(from_states + (size_t) m * FEAT, lq + (size_t) m * FEAT);
++                e.pool.barrier();
++                for (int s = lfc.bands() * t / T; s < lfc.bands() * (t + 1) / T; s++) lfc.all(s, lq, ls, M, [&](int m) { return g + (size_t) m * D + s * 64; });
++                e.pool.barrier();
++                for (int l = 0; l < N; l++) { const Light & K = ll[l].kv;   // every layer has its own column scales
++                    for (int m = a; m < b; m++) { alignas(64) float n[D]; Engine::norm(g + (size_t) m * D, hidden_norm, n); ls[m] = K.round(n, lq + (size_t) m * D); }
++                    e.pool.barrier();
++                    for (int s = K.bands() * t / T; s < K.bands() * (t + 1) / T; s++) K.all(s, lq, ls, M, [&](int m) { return kv + ((size_t) m * N + l) * 2 * KD + s * 64; });
++                    e.pool.barrier();
++                }
++            } else {
+             for (int m = a; m < b; m++) quantize<FEAT>((states ? states : e.tapped) + (size_t) (from + m) * FEAT, fq[m]);
+             e.pool.barrier();
+             for (int s = D / 16 * t / T; s < D / 16 * (t + 1) / T; s++) { for (int m = 0; m < M; m++) py[m] = g + (size_t) m * D + s * 16;
+@@ -66,12 +104,13 @@
+                 #undef F
+             }
+             e.pool.barrier();
++            }
+             for (int k = N * M * t / T; k < N * M * (t + 1) / T; k++) put(k % N, pos + k / N, kv + (size_t) k * 2 * KD);
+         });
+         time += now() - t0;
+     }
+ 
+-    void hear(const int32_t * tok, int n) { if (words) words->add(tok, n); }   // tokens of the conversation can be guessed from now on
++    void hear(const int32_t * tok, int n) { if (words) words->add(tok, n); if (lwords) lwords->add(tok, n); }   // tokens of the conversation can be guessed from now on
+     // Guesses the n tokens after `last`, which sits at position pos. sure[i]: chance that guess i is right if the ones before are.
+     void guess(int last, int pos, int n, int * out, float * sure) {
+         const double t0 = now(); const int M = n; Best best[16][BLOCK]; float shift[MAX_BATCH]; int ids[BLOCK][KEEP]; float sc[BLOCK][KEEP];
+@@ -79,13 +118,21 @@
+         if (!e.tq) { e.tq = (XQ<D> *) big_alloc(MAX_BATCH * sizeof(XQ<D>)); e.turned = (float *) big_alloc((size_t) MAX_BATCH * D * 4); }
+         e.pool.run([&](int t) {
+             const int T = e.T, h0 = HEADS * t / T, h1 = HEADS * (t + 1) / T; const XQ<D> * px[MAX_BATCH]; float * py[MAX_BATCH]; float * acc = e.acc[t];
+-            tape.clear(); if (!tape.off) {
++            tape.clear(); if (!light && !tape.off) {   // light.h fetches by itself
+                 for (int l = 0; l < N; l++) { const L & Y = layer[l]; const int a = 32 * t / T, b = 32 * (t + 1) / T, c = Y.mlp.n * t / T, z = Y.mlp.n * (t + 1) / T; tape.push(Y.kv.data + Y.kv.block * a, Y.kv.block * (b - a)); tape.push(Y.q.data + Y.q.block * 8 * h0, Y.q.block * 8 * (h1 - h0)); 
+                     tape.push(Y.out.data + Y.out.block * 4 * h0, Y.out.block * 4 * (h1 - h0)); tape.push(Y.mlp.slices + Y.mlp.slice * c, Y.mlp.slice * (z - c)); }
+                 e.plan_output(t); if (words) { const int V = words->strips(); tape.tail--; tape.end = tape.run[tape.tail % Tape::ROOM].at; tape.push(words->data + e.rough.block * (V * t / T), e.rough.block * (V * (t + 1) / T - V * t / T)); }
+             }
+             for (int l = 0; l < N; l++) {
+-                const L & Y = layer[l]; e.inputs(t, M, Y.norm1, px, nullptr);
++                const L & Y = layer[l]; const LL & Z = ll[l]; const int m0 = M * t / T, m1 = M * (t + 1) / T; alignas(64) float n[D];
++                auto bands = [&](const Light & A, auto && y) { for (int s = A.bands() * t / T; s < A.bands() * (t + 1) / T; s++) A.all(s, lq, ls, M, [&](int m) { return y(m, s); }); };
++                if (light) {
++                    for (int m = m0; m < m1; m++) { Engine::norm(e.x + (size_t) m * D, Y.norm1, n); ls[m] = Z.q.round(n, lq + (size_t) m * D); }   // q and kv have the same column scales
++                    e.pool.barrier();
++                    bands(Z.kv, [&](int m, int s) { return e.kvb + (size_t) m * 2 * KD + s * 64; });
++                    for (int s = 2 * h0; s < 2 * h1; s++) Z.q.all(s, lq, ls, M, [&](int m) { return e.qg + (size_t) m * 2 * QD + s / 2 * 2 * HD + s % 2 * 64; });   // whole heads
++                } else {
++                e.inputs(t, M, Y.norm1, px, nullptr);
+                 for (int s = 32 * t / T; s < 32 * (t + 1) / T; s++) { for (int m = 0; m < M; m++) py[m] = e.kvb + (size_t) m * 2 * KD + s * 16;
+                     #define F(b) strip_mul<b, D>(Y.kv.data + Y.kv.block * s, Y.kv.lut, Y.kv.base, px, M, py)
+                     BY_BITS(Y.kv.bits, F)
+@@ -96,6 +143,7 @@
+                     BY_BITS(Y.q.bits, F)
+                     #undef F
+                 }
++                }
+                 for (int m = 0; m < M; m++) for (int h = h0; h < h1; h++) { float * q = e.qg + (size_t) m * 2 * QD + h * 2 * HD; head_norm(q, Y.qn); Engine::rope(q, pos + m); }
+                 e.pool.barrier();
+                 for (int m = M * t / T; m < M * (t + 1) / T; m++) put(l, pos + m, e.kvb + (size_t) m * 2 * KD);
+@@ -105,19 +153,45 @@
+                 else for (int m = 0; m < M; m++) for (int h = 0; h < KVH; h++) e.look_back(LAYERS + l, h, e.qg + (size_t) m * 2 * QD, a, b, e.part[t][m]);
+                 e.pool.barrier();
+                 for (int m = 0; m < M; m++) for (int h = h0; h < h1; h++) e.merge(m, h, nullptr);
++                if (light) {
++                    e.pool.barrier();
++                    for (int m = m0; m < m1; m++) ls[m] = Z.out.round(e.z + (size_t) m * QD, lq + (size_t) m * QD);
++                    e.pool.barrier();
++                    alignas(64) float r[BLOCK][128]; auto add = [&](const Light & A) { for (int s = A.bands() * t / T; s < A.bands() * (t + 1) / T; s++) { A.all(s, lq, ls, M, [&](int m) { return r[m]; }); for (int m = 0; m < M; m++) for (int i = 0; i < 64; i++) e.x[(size_t) m * D + s * 64 + i] += r[m][i]; } };
++                    add(Z.out); e.pool.barrier();
++                    for (int m = m0; m < m1; m++) { Engine::norm(e.x + (size_t) m * D, Y.norm2, n); ls[m] = Z.in.round(n, lq + (size_t) m * D); }
++                    e.pool.barrier();
++                    const int half = Z.in.bands() / 2;   // the gate's rows, then the others
++                    for (int s = half * t / T; s < half * (t + 1) / T; s++) { Z.in.all(s, lq, ls, M, [&](int m) { return r[m]; }); Z.in.all(half + s, lq, ls, M, [&](int m) { return r[m] + 64; });
++                        for (int m = 0; m < M; m++) for (int i = 0; i < 64; i += 16) { const __m512 g = _mm512_load_ps(r[m] + i); _mm512_store_ps(lh + (size_t) m * 8192 + s * 64 + i, _mm512_mul_ps(_mm512_mul_ps(g, sigmoid_ps(g)), _mm512_load_ps(r[m] + 64 + i))); } }
++                    e.pool.barrier();
++                    for (int m = m0; m < m1; m++) ls[m] = Z.down.round(lh + (size_t) m * 8192, lq + (size_t) m * 8192);
++                    e.pool.barrier();
++                    add(Z.down); e.pool.barrier();
++                } else {
+                 memset(acc, 0, (size_t) M * D * 4); for (int m = 0; m < M; m++) py[m] = acc + (size_t) m * D;
+                 e.project(Y.out, 4 * h0, 4 * h1, M, py);
+                 e.pool.barrier(); e.reduce(t, M); e.pool.barrier();
+                 e.inputs(t, M, Y.norm2, px, nullptr); memset(acc, 0, (size_t) M * D * 4);
+                 for (int s = Y.mlp.n * t / T; s < Y.mlp.n * (t + 1) / T; s++) e.slice(Y.mlp, s, px, nullptr, M, py);
+                 e.pool.barrier(); e.reduce(t, M); e.pool.barrier();
++                }
+             }
+             for (int m = M * t / T; m < M * (t + 1) / T; m++) Engine::norm(e.x + (size_t) m * D, norm, e.hidden + (size_t) m * D);
+             e.pool.barrier();
+             // The best KEEP words of every position by the rough score, then their exact scores
++            if (light) {
++                const Light & W = lwords->m; const int C = W.cols, count = lwords->ids.size(), B = (count + 63) / 64; for (int i = C * t / T; i < C * (t + 1) / T; i++) for (int m = 0; m < M; m++) e.turned[(size_t) m * D + i] = Engine::dot_bf16(e.rough.turn + (size_t) i * D, e.hidden + (size_t) m * D);
++                e.pool.barrier(); for (int m = M * t / T; m < M * (t + 1) / T; m++) ls[m] = W.round(e.turned + (size_t) m * D, lq + (size_t) m * C);
++                e.pool.barrier(); alignas(64) float r[BLOCK][64]; for (int m = 0; m < M; m++) best[t][m].n = 0, best[t][m].low = -INFINITY;
++                for (int s = B * t / T; s < B * (t + 1) / T; s++) { W.all(s, lq, ls, M, [&](int m) { return r[m]; });
++                    for (int m = 0; m < M; m++) { Best & B = best[t][m]; for (int i = 0; i < 64; i += 16) { const int left = count - 64 * s - i; if (left <= 0) break; __mmask16 k = _mm512_mask_cmp_ps_mask(left >= 16 ? 0xffff : (1u << left) - 1, _mm512_load_ps(r[m] + i), _mm512_set1_ps(B.low), _CMP_GT_OQ);
++                        while (k) { const int j = __builtin_ctz(k); k &= k - 1; if (B.n == 2 * KEEP) B.prune(); B.s[B.n] = r[m][i + j]; B.id[B.n++] = lwords->ids[64 * s + i + j]; } if (B.n >= KEEP + 16) B.prune(); } } }
++            } else {
+             e.turn(t, e.hidden, M, shift); const int V = words ? words->strips() : VOCAB / 16, count = words ? words->ids.size() : VOCAB; __m512 a[BLOCK]; for (int m = 0; m < M; m++) { px[m] = &e.tq[m]; best[t][m].n = 0; best[t][m].low = -INFINITY; }
+             for (int s = V * t / T; s < V * (t + 1) / T; s++) { if (words) e.rough_strip(words->data + e.rough.block * s, px, M, a); else e.rough_strip(s, px, M, a); const __mmask16 real = count - 16 * s >= 16 ? 0xffff : (1u << (count - 16 * s)) - 1;
+                 for (int m = 0; m < M; m++) { Best & B = best[t][m]; __mmask16 k = _mm512_mask_cmp_ps_mask(real, a[m], _mm512_set1_ps(B.low), _CMP_GT_OQ); if (!k) continue; alignas(64) float v[16]; _mm512_store_ps(v, a[m]); while (k) { const int j = __builtin_ctz(k); k &= k - 1; if (B.n == 2 * KEEP) B.prune(); B.s[B.n] = v[j]; B.id[B.n++] = words ? words->ids[s * 16 + j] : s * 16 + j; } if (B.n >= KEEP + 16) B.prune(); } }
++            }
+             e.pool.barrier();
+             for (int m = M * t / T; m < M * (t + 1) / T; m++) { Best all; all.n = 0; all.low = -INFINITY; for (int k = 0; k < T; k++) { Best & B = best[k][m]; if (B.n > KEEP) B.prune(); for (int i = 0; i < B.n; i++) { if (all.n == 2 * KEEP) all.prune(); all.s[all.n] = B.s[i]; all.id[all.n++] = B.id[i]; } } all.prune(); for (int i = 0; i < KEEP; i++) { ids[m][i] = all.id[i]; sc[m][i] = Engine::dot_bf16(e.exact + (size_t) all.id[i] * D, e.hidden + (size_t) m * D); } }
+         });
+diff -ruN src/light.h new/light.h
+--- src/light.h	1970-01-01 00:00:00.000000000 +0000
++++ new/light.h	2026-12-23 23:54:11.403661702 +0000
+@@ -0,0 +1,46 @@
++// Matrices for the drafter in a layout made for the matrix unit (AMX, 8-bit integers). The scale is one number per row and one per
++// column, so 64 columns times 16 rows go into the sum with one instruction and no step back to floats. That is rougher than the
++// groups of the big model, which is fine here: a worse guess costs a little speed and never changes the answer.
++//   W[i][j] = row[i] * level[code[i][j]] * col[j]. col goes into the input before it is rounded to 8 bits. `shift` is added to the
++//   result: what the rounded weights get wrong on average.
++#pragma once
++#include "attend.h"
++#define AMXI __attribute__((target("amx-tile,amx-int8")))
++
++constexpr int NEAR_BY = 4096, FAR_OFF = 65536;   // bytes fetched ahead into L1 and L2. Measured with emptied caches: NEAR_BY alone is 10 to 30 % slower
++struct Light {   // bands of 64 rows; in a band 64 columns after another, 4 x 512 bytes each: 16 rows [8 pairs of quads][16 rows][4 columns], two codes per byte
++    int rows = 0, cols = 0; __m512i level; const float * row = nullptr, * col = nullptr, * shift = nullptr; const uint8_t * data = nullptr;
++    int bands() const { return rows / 64; } size_t band() const { return (size_t) cols * 32; } size_t bytes() const { return band() * bands(); }
++
++    // x times col, rounded to 8 bits with one scale for all. Returns the scale.
++    float round(const float * x, int8_t * q) const {
++        __m512 top = _mm512_setzero_ps(); for (int i = 0; i < cols; i += 16) top = _mm512_max_ps(top, _mm512_abs_ps(_mm512_mul_ps(_mm512_loadu_ps(x + i), _mm512_load_ps(col + i))));
++        const float m = _mm512_reduce_max_ps(top); if (!(m > 0)) { memset(q, 0, cols); return 0; } const __m512 inv = _mm512_set1_ps(127 / m);
++        for (int i = 0; i < cols; i += 16) _mm_store_si128((__m128i *) (q + i), _mm512_cvtsepi32_epi8(_mm512_cvtps_epi32(_mm512_mul_ps(_mm512_mul_ps(_mm512_loadu_ps(x + i), _mm512_load_ps(col + i)), inv))));
++        return m / 127;
++    }
++    // y[m][0..63] = rows 64 b.. times M <= 16 inputs, which lie `cols` bytes apart
++    AMXI void mul(int b, const int8_t * q, const float * scale, int M, float * const * y) const {
++        struct alignas(64) Shape { uint8_t palette, start, none[14]; uint16_t width[16]; uint8_t rows[16]; };
++        if (tiles_now != 1000 + M) { Shape c = {}; c.palette = 1; for (int i = 0; i < 8; i++) c.width[i] = 64, c.rows[i] = i < 5 ? M : 16; _tile_loadconfig(&c); tiles_now = 1000 + M; }
++        constexpr int STEP = 4;   // blocks of 64 columns. First unpack all, then multiply: a tile can't take weights straight from the store buffer
++        alignas(64) int8_t w[4 * STEP][1024]; alignas(64) int32_t s[4][16][16]; const __m512i low = _mm512_set1_epi8(15); const uint8_t * p = data + band() * b;
++        _tile_zero(0); _tile_zero(1); _tile_zero(2); _tile_zero(3);
++        for (int k = 0; k < cols; k += 64 * STEP) {
++            const int n = std::min(STEP, (cols - k) / 64);
++            for (int i = 0; i < 32 * n; i++, p += 64) { _mm_prefetch((const char *) p + NEAR_BY, _MM_HINT_T0); _mm_prefetch((const char *) p + FAR_OFF, _MM_HINT_T1); const __m512i v = _mm512_load_si512(p); int8_t * to = w[0] + i * 128;
++                _mm512_store_si512(to, _mm512_shuffle_epi8(level, _mm512_and_si512(v, low))); _mm512_store_si512(to + 64, _mm512_shuffle_epi8(level, _mm512_and_si512(_mm512_srli_epi16(v, 4), low))); }
++            for (int i = 0; i < n; i++) { _tile_loadd(4, q + k + 64 * i, cols);
++                _tile_loadd(5, w[4 * i], 64); _tile_dpbssd(0, 4, 5); _tile_loadd(6, w[4 * i + 1], 64); _tile_dpbssd(1, 4, 6); _tile_loadd(7, w[4 * i + 2], 64); _tile_dpbssd(2, 4, 7); _tile_loadd(5, w[4 * i + 3], 64); _tile_dpbssd(3, 4, 5); }
++        }
++        _tile_stored(0, s[0], 64); _tile_stored(1, s[1], 64); _tile_stored(2, s[2], 64); _tile_stored(3, s[3], 64);
++        for (int m = 0; m < M; m++) for (int i = 0; i < 4; i++) _mm512_storeu_ps(y[m] + 16 * i, _mm512_fmadd_ps(_mm512_cvtepi32_ps(_mm512_load_si512(s[i][m])), _mm512_mul_ps(_mm512_set1_ps(scale[m]), _mm512_load_ps(row + 64 * b + 16 * i)), _mm512_load_ps(shift + 64 * b + 16 * i)));
++    }
++    template <class F> void all(int b, const int8_t * q, const float * scale, int M, F && y) const { float * o[16]; for (int m = 0; m < M; m += 16) { const int n = std::min(16, M - m); for (int i = 0; i < n; i++) o[i] = y(m + i); mul(b, q + (size_t) m * cols, scale + m, n, o); } }
++
++    bool read(FILE * f) {   // int32 rows, cols; 16 levels; row scales, column scales, shifts, codes
++        int32_t h[2]; int8_t l[16]; if (fread(h, 4, 2, f) != 2 || fread(l, 1, 16, f) != 16) return false; rows = h[0]; cols = h[1]; level = _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) l));
++        auto * r = (float *) aligned_alloc(64, rows * 4), * c = (float *) aligned_alloc(64, cols * 4), * z = (float *) aligned_alloc(64, rows * 4); auto * d = (uint8_t *) big_alloc(bytes()); row = r; col = c; shift = z; data = d;
++        return fread(r, 4, rows, f) == (size_t) rows && fread(c, 4, cols, f) == (size_t) cols && fread(z, 4, rows, f) == (size_t) rows && fread(d, 1, bytes(), f) == bytes();
++    }
++};
+diff -ruN src/light_prep.py new/light_prep.py
+--- src/light_prep.py	1970-01-01 00:00:00.000000000 +0000
++++ new/light_prep.py	2026-12-23 23:54:11.403824657 +0000
+@@ -0,0 +1,70 @@
++"""Converts the drafter to the layout of light.h: light_prep.py DRAFT.safetensors INPUTS COMMON.bin OUT [LEVELS] [DAMP]
++
++W[i][j] = row[i] * level[code] * col[j], plus a shift per row. INPUTS: folder with real inputs of every matrix (FP16), 0 fc, 1 the fed
++states, then per layer 2 q and kv, 3 out, 4 gate and up, 5 down. The weights are rounded one column after another, and the
++columns still to come make up for the error (GPTQ) on these inputs."""
++import json, struct, sys, time
++import numpy as np
++from scipy.linalg import cholesky, lapack
++
++D, QD, H = 2048, 4096, 8192
++src, inputs, common, out = sys.argv[1:5]; LEVELS = int(sys.argv[5]) if len(sys.argv) > 5 else 16; DAMP = float(sys.argv[6]) if len(sys.argv) > 6 else .5
++with open(src, 'rb') as f: n = struct.unpack('<Q', f.read(8))[0]; head = json.loads(f.read(n))
++raw = np.memmap(src, np.uint8, 'r', 8 + n)
++
++def tensor(name):
++    s, e = head[name]['data_offsets']
++    return (np.frombuffer(raw[s:e], np.uint16).astype(np.uint32) << 16).view(np.float32).reshape(head[name]['shape'])
++
++def lloyd(x, w, k):   # k levels for values x with weights w
++    c = np.quantile(x, (np.arange(k) + .5) / k) * 1.3
++    for _ in range(60):
++        i = np.searchsorted((c[1:] + c[:-1]) / 2, x); c = np.sort(np.bincount(i, x * w, k) / np.maximum(np.bincount(i, w, k), 1e-9))
++    return c
++
++def gram(parts, C):   # mean and spread of the inputs, every source counts the same
++    mu = 0; G = np.zeros((C, C), np.float32)
++    for k in parts:
++        X = np.fromfile(f'{inputs}/{k}.f16', np.float16).reshape(-1, C); m = np.zeros(C); g = np.zeros((C, C), np.float32)
++        for a in range(0, len(X), 4096): x = X[a:a + 4096].astype(np.float32); m += x.sum(0); g += x.T @ x
++        mu = mu + m / len(X) / len(parts); G += g / len(X) / len(parts)
++    size = np.sqrt(np.diag(G)); return mu.astype(np.float32), size, G - np.outer(mu, mu).astype(np.float32)
++
++def convert(names, mu, size, G, size_col):
++    W0 = np.concatenate([tensor(x) for x in names]); R, C = W0.shape
++    sz = np.maximum(size_col, size_col.mean() * 1e-3); col = np.sqrt(np.sqrt((W0 * W0).mean(0) + 1e-20) / sz); col /= np.exp(np.log(col).mean()); col = col.astype(np.float32); W = W0 / col
++    S = G * col[:, None] * col; imp = np.maximum(np.diag(S), 0) + 1e-3 * np.diag(S).mean(); imp = imp / imp.mean()
++    rms = np.sqrt((W * W * imp).mean(1)); rng = np.random.default_rng(0); r, c = rng.integers(0, R, 400000), rng.integers(0, C, 400000)
++    lev = lloyd(W[r, c] / rms[r], imp[c], LEVELS); q = np.rint(lev * 127 / np.abs(lev).max()).astype(np.int8); unit = np.abs(lev).max() / 127; lv = q.astype(np.float32)
++    q = np.r_[q, np.zeros(16 - LEVELS, np.int8)]; grid = np.searchsorted((lv[1:] + lv[:-1]) / 2, np.arange(-400, 401) / 2).astype(np.uint8)   # code of the nearest level
++    near = lambda x: grid[np.clip(np.rint(x * 2), -400, 400).astype(np.int32) + 400]; row = np.empty(R, np.float32)
++    for a in range(0, R, 512):
++        w = W[a:a + 512]; best = None
++        for f in (.82, .9, .97, 1.04, 1.12, 1.22):
++            s = rms[a:a + 512] * unit * f; e = ((w - s[:, None] * lv[near(w / s[:, None])]) ** 2 * imp).sum(1)
++            if best is None: best = [e, s]
++            else: b = e < best[0]; best = [np.where(b, e, best[0]), np.where(b, s, best[1])]
++        row[a:a + 512] = best[1]
++    order = np.argsort(-np.diag(S)); A = S[np.ix_(order, order)].copy(); A[np.diag_indices(C)] += DAMP * np.diag(A).mean()
++    L = cholesky(A, lower=True, overwrite_a=True, check_finite=False); inv, _ = lapack.spotri(L, lower=1, overwrite_c=True); inv = np.tril(inv); inv += np.tril(inv, -1).T; U = cholesky(inv, lower=False, overwrite_a=True, check_finite=False); del inv, L
++    X = np.asfortranarray(W[:, order] / row[:, None]); K = np.empty((R, C), np.uint8, 'F'); B = 128
++    for a in range(0, C, B):
++        b = min(a + B, C); E = np.empty((R, b - a), np.float32, 'F')
++        for j in range(a, b):
++            k = near(X[:, j]); K[:, j] = k; e = (X[:, j] - lv[k]) / U[j, j]; E[:, j - a] = e
++            if j + 1 < b: X[:, j + 1:b] -= np.outer(e, U[j, j + 1:b])
++        if b < C: X[:, b:] -= E @ U[a:b, b:]
++    code = np.empty((R, C), np.uint8); code[:, order] = K; V = lv[code]; SV = V @ S; row = (W * SV).sum(1) / (V * SV).sum(1); err = W - row[:, None] * V
++    lost = ((err @ S) * err).sum() / ((W @ S) * W).sum(); shift = (err * col) @ mu
++    c = code.reshape(R // 64, 4, 16, C // 64, 16, 4).transpose(0, 3, 1, 4, 2, 5).reshape(-1, 8, 2, 64); packed = c[:, :, 0] | c[:, :, 1] << 4
++    return lost, struct.pack('<2i', R, C) + q.tobytes() + row.astype(np.float32).tobytes() + col.tobytes() + shift.astype(np.float32).tobytes() + packed.tobytes()
++
++with open(out, 'wb') as o:
++    o.write(b'LIGHT-2\0'); t0 = time.time()
++    def do(names, g, size=None): lost, data = convert(names, *g, g[1] if size is None else size); print(f'{names[0]}: {lost:.4f}  {time.time() - t0:.0f} s', flush=True); o.write(data)
++    do(['fc.weight'], gram([0], 5 * D))
++    for l in range(5):
++        p = f'layers.{l}.'; a = p + 'self_attn.'; both = gram([1, 2 + 4 * l], D)
++        do([a + 'q_proj.weight'], gram([2 + 4 * l], D), both[1]); do([a + 'k_proj.weight', a + 'v_proj.weight'], both)
++        do([a + 'o_proj.weight'], gram([3 + 4 * l], QD)); do([p + 'mlp.gate_proj.weight', p + 'mlp.up_proj.weight'], gram([4 + 4 * l], D)); do([p + 'mlp.down_proj.weight'], gram([5 + 4 * l], H))
++    c = np.fromfile(common, np.int32); o.write(struct.pack('<i', len(c)) + c.tobytes())
